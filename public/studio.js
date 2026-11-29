@@ -10,7 +10,7 @@ const completed = new Set(['complete', 'completed', 'finished', 'passed', 'succe
 const failed = new Set(['blocked', 'canceled', 'cancelled', 'error', 'failed', 'interrupted', 'timeout', 'timed-out']);
 const graph = {
   nodes: new Map(), edges: new Map(), width: 0, height: 0, zoom: 1, fit: true,
-  layoutKey: '', frame: 0, size: cards.regular,
+  layoutKey: '', frame: 0, size: cards.regular, packets: new Set(), packetFrame: 0,
 };
 const state = {
   run: null, current: false, events: [], pending: new Map(), preSnapshot: new Map(),
@@ -19,9 +19,11 @@ const state = {
   rows: new Map(), signals: [], paintFrame: 0,
 };
 let motionAnimate;
+let motionSpring;
 let streamSnapshotCount = 0;
 import('/vendor/motion.js').then((module) => {
   motionAnimate = module.animate ?? globalThis.Motion?.animate;
+  motionSpring = module.spring ?? globalThis.Motion?.spring;
 }).catch(() => {});
 
 function element(tag, className, text) {
@@ -175,6 +177,7 @@ function applySnapshot(snapshot) {
   const known = new Set(state.events.map(({ key }) => key));
   if (!same) {
     stopReplay();
+    clearPackets();
     state.cursor = state.node = state.event = null;
     state.pending.clear();
     state.signals.length = 0;
@@ -309,15 +312,12 @@ function edgeView(id) {
   const base = document.createElementNS(svgNamespace, 'path');
   base.classList.add('edge-base');
   base.setAttribute('pathLength', '100');
-  const signal = document.createElementNS(svgNamespace, 'path');
-  signal.classList.add('edge-signal');
-  signal.setAttribute('pathLength', '100');
   const joint = document.createElementNS(svgNamespace, 'circle');
   joint.classList.add('edge-joint');
   joint.setAttribute('r', '3');
-  group.append(base, signal, joint);
+  group.append(base, joint);
   ui['graph-edges'].append(group);
-  view = { group, base, signal, joint };
+  view = { group, base, joint };
   graph.edges.set(id, view);
   return view;
 }
@@ -339,19 +339,22 @@ function drawPositions() {
     const separation = Math.max(0, y2 - y1);
     const drift = Math.min(.76, .44 + Math.abs(x2 - x1) / 1300);
     const path = `M ${x1} ${y1} C ${x1} ${y1 + separation * drift}, ${x2} ${y2 - separation * drift}, ${x2} ${y2}`;
+    edge.curve = [x1, y1, y1 + separation * drift, x2, y2 - separation * drift, y2];
+    edge.path = path;
     edge.base.setAttribute('d', path);
-    edge.signal.setAttribute('d', path);
     edge.joint.setAttribute('cx', x2);
     edge.joint.setAttribute('cy', y2);
   }
 }
 
-function moveGraph(layout, animate) {
+function moveGraph(layout, animate, originShift) {
   cancelAnimationFrame(graph.frame);
   const moving = [];
   for (const [id, destination] of layout.positions) {
     const view = graph.nodes.get(id);
-    if (!Number.isFinite(view.x)) {
+    if (Number.isFinite(view.x)) {
+      view.x += originShift;
+    } else {
       const parent = graph.nodes.get(view.node.parentId);
       const origin = layout.positions.get(view.node.parentId);
       view.x = animate && origin ? (origin.x + (destination.x - origin.x) * .64) : destination.x;
@@ -364,9 +367,10 @@ function moveGraph(layout, animate) {
   drawPositions();
   if (!moving.length) { graph.frame = 0; return; }
   const started = performance.now();
+  const spring = motionSpring?.({ keyframes: [0, 1], duration: 710, bounce: .12 });
   function animatePositions(time) {
-    const progress = reducedMotion.matches ? 1 : Math.min((time - started) / 540, 1);
-    const easing = 1 - (1 - progress) ** 4;
+    const progress = reducedMotion.matches ? 1 : Math.min((time - started) / 710, 1);
+    const easing = progress === 1 ? 1 : spring?.next(progress * 710).value ?? (1 - (1 - progress) ** 4);
     for (const { view, fromX, fromY, destination } of moving) {
       view.x = fromX + (destination.x - fromX) * easing;
       view.y = fromY + (destination.y - fromY) * easing;
@@ -384,19 +388,18 @@ function revealGraph(nodes, animate) {
     view.fresh = false;
     const edge = graph.edges.get(id);
     if (!animate) continue;
-    const delay = Math.min(index++ * 70, 360);
+    const delay = Math.min(index++ * 116, 464);
     if (edge && nodes.has(view.node.parentId)) {
-      edge.base.animate([
-        { strokeDasharray: '0 100', opacity: .6 },
-        { strokeDasharray: '100 0', opacity: 1 },
-      ], { duration: 500, delay, easing: 'cubic-bezier(.22,.64,.2,1)', fill: 'backwards' });
-      edge.joint.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: delay + 280, fill: 'backwards' });
+      edge.joint.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: delay + 490, fill: 'backwards' });
+      sendPacket(edge, eventColors.delegation, delay, 570, { reveal: true });
     }
+    const arrival = delay + (edge ? 460 : 0);
     view.button.animate([
-      { opacity: 0, transform: 'translateY(-9px) scale(.91)' },
-      { opacity: 1, transform: 'translateY(2px) scale(1.015)', offset: .81 },
+      { opacity: 0, transform: 'translateY(-21px) scale(.79)', filter: 'blur(5px)' },
+      { opacity: 1, transform: 'translateY(3px) scale(1.035)', filter: 'blur(0px)', offset: .68 },
       { opacity: 1, transform: 'translateY(0) scale(1)' },
-    ], { duration: 510, delay: delay + (edge ? 95 : 0), easing: 'cubic-bezier(.21,.65,.27,1)', fill: 'backwards' });
+    ], { duration: 560, delay: arrival, easing: 'cubic-bezier(.18,.7,.23,1)', fill: 'backwards' });
+    flashAgent(view, 'delegation', arrival + 130);
   }
 }
 
@@ -446,12 +449,16 @@ function syncGraph(nodes, phases, moving) {
       mark.setAttribute('aria-hidden', 'true');
       const effect = element('span', 'agent-effect');
       effect.setAttribute('aria-hidden', 'true');
+      const wave = element('span', 'agent-wave');
+      wave.setAttribute('aria-hidden', 'true');
+      const meter = element('span', 'agent-meter');
+      meter.setAttribute('aria-hidden', 'true');
       const name = element('span', 'agent-name');
       const status = element('span', 'agent-status');
       const copy = element('span', 'agent-copy');
       copy.append(name, status);
       button.type = 'button';
-      button.append(mark, copy, effect);
+      button.append(mark, copy, effect, wave, meter);
       button.addEventListener('click', () => selectAgent(node.id));
       button.addEventListener('keydown', (event) => onAgentKey(event, node.id));
       ui['graph-nodes'].append(button);
@@ -478,6 +485,8 @@ function syncGraph(nodes, phases, moving) {
   graph.size = ui['graph-viewport'].clientWidth < 515 ? cards.compact : cards.regular;
   const layoutKey = JSON.stringify([graph.size.width, ...[...nodes.values()].map(({ id, parentId }) => [id, parentId])]);
   if (layoutKey !== graph.layoutKey) {
+    const left = ui['graph-spacer'].offsetLeft;
+    const previous = graph.layoutKey;
     graph.layoutKey = layoutKey;
     const layout = placeNodes(nodes, graph.size);
     graph.width = layout.width;
@@ -489,7 +498,8 @@ function syncGraph(nodes, phases, moving) {
     ui['graph-edges'].setAttribute('width', graph.width);
     ui['graph-edges'].setAttribute('height', graph.height);
     setZoom(graph.zoom, graph.fit);
-    moveGraph(layout, animate);
+    const originShift = animate && previous ? (left - ui['graph-spacer'].offsetLeft) / graph.zoom : 0;
+    moveGraph(layout, animate, originShift);
     revealGraph(nodes, animate);
     const launched = [...state.signals].reverse().find(({ event }) =>
       event.type === 'node.created' && event.data?.node?.parentId);
@@ -751,8 +761,96 @@ function renderInspector(nodes, visible, followsLatest, phases) {
 
 const eventColors = {
   model: '#5068c6', tool: '#147f8a', verification: '#20816d', error: '#b04062',
-  delegation: '#8063c3', decision: '#9765af', agent: '#5d70b9',
+  delegation: '#7953cf', decision: '#9765af', agent: '#5d70b9', return: '#167f73',
 };
+
+function packetShape(className, tag, attributes) {
+  const part = document.createElementNS(svgNamespace, tag);
+  part.classList.add(className);
+  for (const [name, value] of Object.entries(attributes)) part.setAttribute(name, value);
+  return part;
+}
+
+function releasePacket(packet) {
+  if (packet.reveal) packet.edge.base.removeAttribute('stroke-dasharray');
+  packet.group.remove();
+  graph.packets.delete(packet);
+}
+
+function clearPackets() {
+  cancelAnimationFrame(graph.packetFrame);
+  graph.packetFrame = 0;
+  for (const packet of graph.packets) releasePacket(packet);
+}
+
+function drawPackets(now) {
+  graph.packetFrame = 0;
+  if (reducedMotion.matches || document.hidden) return clearPackets();
+  for (const packet of graph.packets) {
+    const { edge, group, head, tail, born, duration, returning, reveal } = packet;
+    const progress = (now - born) / duration;
+    if (progress >= 1 || !edge.group.isConnected) {
+      releasePacket(packet);
+      continue;
+    }
+    if (progress < 0 || !edge.curve) continue;
+    if (packet.path !== edge.path) {
+      tail.setAttribute('d', edge.path);
+      packet.path = edge.path;
+    }
+    const fraction = progress * progress * (3 - 2 * progress);
+    const position = returning ? 1 - fraction : fraction;
+    const rest = 1 - position;
+    const [x1, y1, yMid1, x2, yMid2, y2] = edge.curve;
+    const x = (rest * rest * rest + 3 * rest * rest * position) * x1
+      + (3 * rest * position * position + position * position * position) * x2;
+    const y = rest ** 3 * y1 + 3 * rest * rest * position * yMid1
+      + 3 * rest * position * position * yMid2 + position ** 3 * y2;
+    head.setAttribute('transform', `translate(${x} ${y})`);
+    group.setAttribute('opacity', Math.min(1, progress * 12 + .1, (1 - progress) * 13));
+    tail.setAttribute('stroke-dashoffset', (returning ? 0 : 17) - position * 100);
+    if (reveal) edge.base.setAttribute('stroke-dasharray', position * 100 + ' 100');
+  }
+  if (graph.packets.size) graph.packetFrame = requestAnimationFrame(drawPackets);
+}
+
+function sendPacket(edge, color, delay, duration, { returning = false, reveal = false } = {}) {
+  const group = packetShape('branch-packet', 'g', { opacity: 0, color });
+  const tail = packetShape('packet-tail', 'path', { pathLength: 100, 'stroke-dasharray': '17 125' });
+  const head = packetShape('packet-head', 'g', {});
+  head.append(packetShape('packet-halo', 'circle', { r: 11 }), packetShape('packet-core', 'circle', { r: 4 }));
+  group.append(tail, head);
+  ui['graph-edges'].append(group);
+  if (reveal) edge.base.setAttribute('stroke-dasharray', '0 100');
+  graph.packets.add({ edge, group, head, tail, born: performance.now() + delay, duration, returning, reveal });
+  if (!graph.packetFrame) graph.packetFrame = requestAnimationFrame(drawPackets);
+}
+
+function flashAgent(view, kind, delay = 0) {
+  if (!view) return;
+  const color = eventColors[kind];
+  const strong = ['delegation', 'return', 'verification', 'error'].includes(kind);
+  const effect = view.button.querySelector('.agent-wave');
+  effect.animate([
+    { opacity: 0, transform: 'scale(.92)', borderColor: color },
+    { opacity: strong ? .84 : .43, transform: 'scale(1)', borderColor: color, offset: .21 },
+    { opacity: 0, transform: strong ? 'scale(1.22)' : 'scale(1.1)', borderColor: color },
+  ], { duration: strong ? 780 : 490, delay, easing: 'cubic-bezier(.2,.65,.3,1)', fill: 'backwards' });
+}
+
+function washGraph(kind, delay) {
+  if (!ui['graph-wash']) {
+    const wash = element('div', 'graph-wash');
+    wash.setAttribute('aria-hidden', 'true');
+    ui['graph-stage'].prepend(wash);
+    ui['graph-wash'] = wash;
+  }
+  const color = eventColors[kind];
+  const wash = ui['graph-wash'];
+  wash.style.setProperty('--wash-color', color);
+  wash.animate([{ opacity: 0 }, { opacity: .72, offset: .24 }, { opacity: 0 }],
+    { delay, duration: 1080, easing: 'ease-out' });
+}
 
 function animateEvent({ key, event }, delay = 0) {
   if (reducedMotion.matches) return;
@@ -776,22 +874,57 @@ function animateEvent({ key, event }, delay = 0) {
       { delay, duration: 480, easing: 'ease-out' });
     }
   }
-  cardView?.button.animate([
-    { boxShadow: '0 0 0 1px ' + color + 'a0, 0 0 22px ' + color + '24' },
-    { boxShadow: '0 0 0 5px transparent, 0 0 25px transparent' },
-  ], { delay, duration: 620, easing: 'ease-out', composite: 'add' });
-  const downstream = event.data?.childIds ?? [];
-  const returning = event.type?.endsWith('.finished') || (event.type === 'node.updated' && tone(event.data?.node?.status) === 'success');
-  for (const signal of [edge, ...downstream.map((child) => graph.edges.get(child))]) {
-    const start = returning && signal === edge ? -92 : 13;
-    const finish = returning && signal === edge ? 13 : -92;
-    signal?.signal.animate([
-      { opacity: 0, stroke: color, strokeDasharray: '10 100', strokeDashoffset: start },
-      { opacity: .95, offset: .22 },
-      { opacity: .95, offset: .82 },
-      { opacity: 0, stroke: color, strokeDasharray: '10 100', strokeDashoffset: finish },
-    ], { delay, duration: kind === 'delegation' ? 580 : 460, easing: 'linear' });
+  if (event.type === 'node.updated' && tone(event.data?.node?.status) === 'success') {
+    flashAgent(cardView, 'return', delay);
+    if (edge && cardView) {
+      sendPacket(edge, eventColors.return, delay + 110, 620, { returning: true });
+      flashAgent(graph.nodes.get(cardView.node.parentId), 'return', delay + 720);
+    }
+  } else if (kind === 'delegation' || kind === 'error' || event.type === 'model.started' || event.type === 'tool.running') {
+    flashAgent(cardView, kind, delay);
+  } else if (kind === 'verification' && event.data?.output?.passed === true) {
+    flashAgent(cardView, 'verification', delay);
+    washGraph('verification', delay + 60);
+  } else if (event.type === 'run.finished' && tone(event.data?.status) === 'success') {
+    const root = [...graph.nodes.values()].find(({ node }) => !node.parentId);
+    flashAgent(root, 'return', delay);
   }
+}
+
+function updateGraphBeat(visible, nodes) {
+  const beat = ui['graph-beat'];
+  if (!beat) return;
+  const event = visible.findLast(({ event }) => !briefActivity(event))?.event;
+  if (!event || (event.type === 'run.finished' && !state.playing)) {
+    beat.hidden = true;
+    return;
+  }
+  const description = describe(event);
+  const node = nodes.get(event.nodeId);
+  const parent = nodes.get(node?.parentId);
+  const labels = {
+    'run.started': 'Starting',
+    'run.finished': 'Complete',
+    'model.started': 'Thinking',
+    'model.finished': 'Model response',
+    'node.delegated': 'Handoff',
+    'node.created': parent ? 'New branch' : 'Lead agent',
+    'node.updated': parent ? 'Work returned' : 'Lead finished',
+    'tool.running': description.kind === 'verification' ? 'Checking' : 'Tool active',
+    'tool.finished': event.data?.output?.passed ? 'Verified' : 'Tool result',
+  };
+  const label = description.kind === 'error' ? 'Action failed' : labels[event.type];
+  beat.hidden = !label;
+  if (!label) return;
+  const detail = [node?.title, description.label].filter(Boolean).join(' · ');
+  if (event.type === 'node.created' && parent) beat.title = parent.title + ' → ' + node.title;
+  else if (event.type === 'node.updated' && parent && tone(event.data?.node?.status) === 'success') {
+    beat.title = node.title + ' returned work to ' + parent.title;
+  } else {
+    beat.title = detail;
+  }
+  beat.dataset.kind = description.kind;
+  setText(beat, label);
 }
 
 function updateClock() {
@@ -814,9 +947,10 @@ function paint() {
   if (!visible.some(({ key }) => key === state.event)) state.event = null;
   const agentCount = nodes.size + (nodes.size === 1 ? ' agent' : ' agents');
   const status = state.run?.status || 'waiting';
+  const historic = !following && index < state.events.length - 1;
   setText(ui.goal, state.run?.goal || 'Watch the agent tree form as a run unfolds.');
-  ui['run-status'].dataset.tone = tone(status);
-  setText(ui['run-status'], words(status));
+  ui['run-status'].dataset.tone = historic ? 'waiting' : tone(status);
+  setText(ui['run-status'], historic ? (state.playing ? 'Replaying run' : 'Replay paused') : words(status));
   ui.provider.hidden = !state.run?.provider;
   setText(ui.provider, state.run?.provider || '');
   setText(ui['agent-count'], String(nodes.size));
@@ -824,7 +958,8 @@ function paint() {
   setText(ui['event-count'], String(visible.length));
   setText(ui['graph-count'], agentCount);
   setText(ui['run-id'], state.run?.id ? 'Run ' + state.run.id : '');
-  const connection = state.run && tone(status) !== 'running' ? ['recorded', 'Recorded run'] : state.connection === 'open'
+  const connection = historic ? ['recorded', state.playing ? 'Replaying run' : 'Replay paused']
+    : state.run && tone(status) !== 'running' ? ['recorded', 'Recorded run'] : state.connection === 'open'
     ? state.current && tone(status) === 'running' ? ['live', 'Live stream'] : ['recorded', state.run ? 'Recorded run' : 'Connected']
     : state.connection === 'retrying' ? ['retrying', state.run ? 'Reconnecting' : 'Waiting for stream'] : ['connecting', 'Connecting'];
   ui['connection-dot'].dataset.state = connection[0];
@@ -841,6 +976,14 @@ function paint() {
   const playLabel = state.playing ? 'Pause timeline' : 'Play timeline';
   ui.play.setAttribute('aria-label', playLabel);
   ui.play.title = playLabel;
+  if (ui['graph-replay']) {
+    const replay = ui['graph-replay'];
+    const canResume = state.cursor !== null && index >= 0 && index < total - 1;
+    replay.disabled = total < 2;
+    replay.dataset.playing = String(state.playing);
+    replay.setAttribute('aria-label', state.playing ? 'Pause replay' : canResume ? 'Resume replay' : 'Replay agent tree');
+    setText(ui['graph-replay-label'] ?? replay, state.playing ? 'Pause' : canResume ? 'Resume' : 'Replay');
+  }
   ui['step-back'].disabled = index <= 0;
   ui['step-next'].disabled = index >= total - 1;
   ui.follow.disabled = total === 0;
@@ -848,17 +991,18 @@ function paint() {
   for (const control of ['zoom-out', 'fit', 'zoom-in']) ui[control].disabled = !nodes.size;
   updateClock();
   syncGraph(nodes, phases, state.playing || (following && state.current && tone(status) === 'running'));
+  updateGraphBeat(visible, nodes);
   showLatest(visible, nodes);
   syncActivity(visible, nodes, following);
   renderInspector(nodes, visible, following, phases);
   state.signals.splice(0).forEach((entry, index) => animateEvent(entry, Math.min(index * 27, 1350)));
 }
 
-function seek(index, pulse = true) {
+function seek(index, pulse = true, first = index) {
   const entry = state.events[index];
   if (!entry) return;
   state.cursor = entry.key;
-  if (pulse) state.signals.push(entry);
+  if (pulse) state.signals.push(...state.events.slice(first, index + 1));
   queuePaint();
 }
 
@@ -867,36 +1011,86 @@ function stopReplay() {
   clearTimeout(state.playTimeout);
 }
 
+function briefActivity(event) {
+  return ['model.queued', 'node.decision', 'tool.started'].includes(event.type)
+    || (event.type === 'node.updated' && tone(event.data?.node?.status) === 'running');
+}
+
+function replayMoment(index) {
+  const event = state.events[index].event;
+  let end = index;
+  for (const { event: next } of state.events.slice(index + 1, index + 12)) {
+    const gap = parseDate(stamp(next)) - parseDate(stamp(event));
+    if (gap > 230) break;
+    const siblings = event.type === 'node.created' && next.type === 'node.created'
+      && event.data?.node?.parentId && next.data?.node?.parentId === event.data.node.parentId;
+    if (!siblings && !(briefActivity(event) && briefActivity(next))) break;
+    end += 1;
+  }
+  return end;
+}
+
+function replayDelay(start, end) {
+  const { event } = state.events[start];
+  const next = state.events[end + 1]?.event;
+  if (event.type === 'node.created') return event.data?.node?.parentId ? 1080 + 115 * (end - start) : 630;
+  if (event.type === 'node.delegated') return 335;
+  if (event.type === 'node.updated' && tone(event.data?.node?.status) === 'success') return 850;
+  if (event.type === 'run.finished' || event.data?.output?.passed === true) return 1050;
+  if (event.type === 'tool.running') return 510;
+  if (briefActivity(event)) return 95;
+  const gap = next ? parseDate(stamp(next)) - parseDate(stamp(state.events[end].event)) : 0;
+  const breath = Number.isFinite(gap) && gap > 0 ? Math.min(Math.log1p(gap / 1000) * 80, 340) : 0;
+  return (event.type === 'model.started' ? 400 : 150) + breath;
+}
+
 function stepReplay() {
   if (!state.playing) return;
-  const index = cursorIndex();
-  if (index >= state.events.length - 1) {
+  const first = cursorIndex() + 1;
+  if (first >= state.events.length) {
     stopReplay();
     queuePaint();
-  } else {
-    seek(index + 1);
-    state.playTimeout = setTimeout(stepReplay, 570);
+    return;
   }
+  const end = replayMoment(first);
+  seek(end, true, first);
+  state.playTimeout = setTimeout(stepReplay, replayDelay(first, end));
+}
+
+function toggleReplay() {
+  if (state.playing) stopReplay();
+  else {
+    if (state.events.length < 2) return;
+    state.playing = true;
+    if (state.cursor === null || cursorIndex() >= state.events.length - 1) {
+      clearPackets();
+      seek(0);
+      state.playTimeout = setTimeout(stepReplay, replayDelay(0, 0));
+    } else {
+      stepReplay();
+    }
+  }
+  queuePaint();
 }
 
 ui.cursor.addEventListener('input', (event) => {
   stopReplay();
-  seek(Number(event.target.value));
+  clearPackets();
+  seek(Number(event.target.value), false);
 });
 ui['latest-activity'].addEventListener('click', () => selectEvent(ui['latest-activity'].dataset.key));
-ui['step-back'].addEventListener('click', () => { stopReplay(); seek(cursorIndex() - 1); });
+ui['step-back'].addEventListener('click', () => { stopReplay(); clearPackets(); seek(cursorIndex() - 1, false); });
 ui['step-next'].addEventListener('click', () => { stopReplay(); seek(cursorIndex() + 1); });
-ui.play.addEventListener('click', () => {
-  if (state.playing) stopReplay();
-  else {
-    state.playing = true;
-    if (state.cursor === null || cursorIndex() >= state.events.length - 1) seek(0);
-    state.playTimeout = setTimeout(stepReplay, 570);
-  }
-  queuePaint();
+ui.play.addEventListener('click', () => toggleReplay());
+ui['graph-replay']?.addEventListener('click', () => {
+  if (!state.playing) ui['graph-replay'].closest('.graph')?.scrollIntoView({
+    block: 'start', behavior: reducedMotion.matches ? 'instant' : 'smooth',
+  });
+  toggleReplay();
 });
 ui.follow.addEventListener('click', () => {
   stopReplay();
+  clearPackets();
   state.cursor = null;
   queuePaint();
   requestAnimationFrame(() => { ui['activity-feed'].scrollTop = ui['activity-feed'].scrollHeight; });
@@ -1010,6 +1204,9 @@ window.addEventListener(watchKey, (event) => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    clearPackets();
+    stopReplay();
+    queuePaint();
     stream?.close();
     stream = null;
   } else {

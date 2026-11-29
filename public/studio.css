@@ -171,6 +171,23 @@ a:hover { color: var(--accent-strong); }
 .panel h2 { margin: 0; font-weight: 680; font-size: 16px; letter-spacing: -.028em; white-space: nowrap; }
 .panel-context { color: var(--subtle); font: 10px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-heading .graph-controls, .panel-heading .play-controls { gap: 5px; flex: 0 0 auto; }
+.graph { scroll-margin-block-start: 12px; }
+.graph-replay {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px;
+  margin-inline-end: 4px; padding: 0 12px; border: 1px solid #3d509d; border-radius: 999px;
+  color: #fff; background: linear-gradient(130deg, #32448a, #495eb2);
+  box-shadow: 0 4px 10px -4px #35499e75, inset 0 1px 0 #ffffff26;
+  font-size: 12px; font-weight: 670; white-space: nowrap;
+}
+.graph-replay:not(:disabled):hover { background: #23356f; }
+.graph-replay-icon {
+  width: 0; height: 0; margin-inline-start: 1px; border: solid transparent;
+  border-width: 4px 0 4px 6px; border-inline-start-color: currentColor;
+}
+.graph-replay[data-playing=true] .graph-replay-icon {
+  width: 7px; height: 8px; margin-inline-start: 0;
+  border-width: 0 2px; border-inline-color: currentColor;
+}
 .icon-button, .live-button {
   align-items: center; justify-content: center; min-width: 32px; height: 32px; display: inline-flex; padding: 0 7px;
   color: var(--muted); background: #fcfdffb9; border: 1px solid var(--line);
@@ -183,6 +200,12 @@ a:hover { color: var(--accent-strong); }
   width: 100%; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px;
   color: var(--ink); background: #f1f5fcd9; padding: 7px 17px; border: 0; border-bottom: 1px solid var(--line-subtle);
   text-align: left; font-size: 12px;
+}
+.latest-activity:has(.graph-beat:not([hidden])) { grid-template-columns: 20px minmax(0, 1fr) auto auto; }
+.graph-beat {
+  max-width: 18ch; padding: 3px 7px; border: 1px solid #c3cced; border-radius: 999px;
+  overflow: hidden; text-overflow: ellipsis; color: var(--accent-strong); background: #e8edfc;
+  font: 600 10px/1.2 var(--sans); white-space: nowrap;
 }
 .latest-activity:disabled { opacity: .7; }
 .latest-activity:not(:disabled):hover { background: var(--accent-wash); }
@@ -304,6 +327,16 @@ a:hover { color: var(--accent-strong); }
   .workbench { grid-template-columns: minmax(0, 1fr) minmax(250px, 285px); }
   .metrics div { padding-inline: 10px; }
 }
+@media (min-width: 761px) and (max-height: 850px) {
+  .studio { padding-top: 26px; }
+  .intro { margin-bottom: 24px; }
+  .intro h1 { font-size: clamp(48px, 5.2vw, 70px); }
+  .intro-copy p { font-size: 18px; }
+  .composer { padding-block: 14px; }
+  .composer textarea { min-height: 60px; padding-block: 8px; }
+  .run-overview { padding-bottom: 13px; }
+  .metrics div { padding-block: 9px; }
+}
 @media (max-width: 760px) {
   .topbar-inner { min-height: 59px; gap: 10px; }
   .intro { grid-template-columns: minmax(0, 1fr); gap: 22px; }
@@ -334,6 +367,9 @@ a:hover { color: var(--accent-strong); }
   .composer :is(.composer-examples, .composer-actions) { grid-column: 1 / -1; }
   .panel { border-radius: 20px; }
   .panel-heading { padding-inline: 12px; }
+  .graph .panel-heading .panel-context { display: none; }
+  .graph-replay { padding-inline: 9px; margin-inline-end: 1px; gap: 5px; }
+  .graph-beat { max-width: 12ch; }
   .latest-activity, .graph-footer { padding-inline: 12px; }
   .timeline { padding-inline: 12px; }
   .event-button { grid-template-columns: 18px 44px minmax(0, 1fr) minmax(55px, .64fr); gap: 5px; padding-inline: 9px; }

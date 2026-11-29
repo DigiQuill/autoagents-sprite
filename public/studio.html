@@ -78,7 +78,11 @@
       <section class="panel graph" aria-labelledby="graph-heading">
         <div class="panel-heading">
           <div><h2 id="graph-heading">Agent tree</h2><span id="graph-count" class="panel-context">0 agents</span></div>
-          <div class="graph-controls" aria-label="Graph zoom">
+          <div class="graph-controls" aria-label="Agent tree controls">
+            <button class="graph-replay" id="graph-replay" type="button" disabled>
+              <span class="graph-replay-icon" aria-hidden="true"></span>
+              <span id="graph-replay-label">Replay</span>
+            </button>
             <button class="icon-button" id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
             <button class="icon-button" id="fit" type="button" aria-label="Fit agent tree" title="Fit agent tree">Fit</button>
             <button class="icon-button" id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
@@ -87,6 +91,7 @@
         <button class="latest-activity" id="latest-activity" type="button" disabled>
           <span id="latest-icon" class="event-icon" aria-hidden="true">·</span>
           <span id="latest-action">Waiting for the first event</span>
+          <span id="graph-beat" class="graph-beat" hidden></span>
           <time id="latest-time"></time>
         </button>
         <div class="graph-viewport" id="graph-viewport">

@@ -1,16 +1,16 @@
 # Motion and rendering decisions
 
-AutoAgents draws its agent tree from saved run records and live events. Motion handles short activity-row transitions in Studio. The homepage draws its radial graph with Canvas 2D. Studio draws edges with SVG and keeps agent cards, timelines, and controls in HTML. Run Review uses static HTML, CSS, and JavaScript to present the saved output, agent tree, tool evidence, and files.
+Axis Agent draws its agent tree from the run journal. The homepage renders a compact branching tree with Canvas 2D and HTML labels. Studio pairs SVG curves with interactive HTML cards and uses Motion for spring interpolation and activity-row transitions. Run Review presents the published output and evidence with standard HTML controls.
 
 ## Deployment and rendering
 
 | Surface | Data and rendering |
 | --- | --- |
-| Home at / | Plots the hierarchy with Canvas 2D and shows delegation, tool receipts, and verification beneath the graph. HTML labels sit above the canvas. Polling is faster during live work and pauses in hidden tabs. Recorded runs stay still. |
-| Studio at /studio | Loads a snapshot from /api/studio and follows server-sent events at /api/studio/events. HTML agent buttons and SVG paths share one layout and frame clock through requestAnimationFrame. Motion handles activity-row transitions through the same-origin /vendor/motion.js asset. Native Web Animations cover the row fallback and the agent and edge signals. The latest activity and individual agent phases are visible on the graph. The stream reconnects when a hidden tab becomes visible again. |
-| Run Review at /review | Reads the owner-published record from /api/review. The browser renders the inspectable agent tree, evidence, and downloadable files with standard HTML controls. |
+| Home at `/` | Plays a short preview of the recorded run, with pause and replay controls. The tree grows at recorded delegations, and directional pulses trace child assignments and results. Active runs follow server-sent events. The compact layout shows fewer nodes per level on narrow screens. |
+| Studio at `/studio` | Loads a snapshot from `/api/studio` and follows `/api/studio/events`. Replay sits above the tree. It compresses recorded gaps and gives delegation, returned work, and verification time to register. Studio retains the event order and recorded timestamps for inspection. Curves and cards move together, and the tree can be fitted or zoomed. |
+| Run Review at `/review` | Reads the owner-published record from `/api/review`. The browser renders the inspectable agent tree, evidence, and downloadable files with standard HTML controls. |
 
-The public HTTP listener uses port 8080 by default and serves the three pages, the Motion asset, the read-only snapshots and event stream, and the published review. The operator API uses loopback port 8081 with bearer authentication, including the commands that start and publish runs. Live broadcast is limited to the explicitly enabled public SDK example. The server projects permitted fields into the live feed and keeps the run journal in SQLite. With the local Ollama backend selected, inference goes to Ollama on the Sprite’s loopback interface. These boundaries let the browser observe work without holding model or operator credentials.
+The HTTP listener defaults to port 8080 and serves the pages, snapshots, event stream, and Studio composer. The composer accepts an access code or an existing signed browser session to start a private run. That session scopes the run's snapshots and event stream. The operator API uses loopback port 8081 and bearer authentication for run management and publication. The public feed shows a projection of the explicitly enabled SDK example. The journal lives in SQLite, and local inference uses Ollama on the Sprite’s loopback interface.
 
 The Node package pins Motion, and the application serves its browser build from the same origin. The current UI has no video renderer, GIF encoder, or 3D engine dependency. The browser draws from the event records, so playback controls and evidence remain tied to the real run.
 
@@ -18,9 +18,9 @@ The Hacksgiving rules call for an agent running on a Sprite and using at least o
 
 ## Accessibility
 
-- **Home.** The canvas and its floating labels are visual. A parallel HTML list exposes agent names, statuses, and parent assignments to screen readers. The graph announces connection and run states in text, and both destinations are ordinary keyboard-focusable links.
-- **Studio.** Focusable agent cards and a text activity list give keyboard users direct access to the work. The inspector tabs and range input support keyboard navigation. Step, play, and follow controls let viewers set their own pace. Status names are available alongside color. Replay advances through recorded events at a review pace and leaves their original timing available in the run data.
-- **Reduced motion.** The homepage stops drawing motion frames, and Studio skips event pulses and applies layout changes directly. Agent states, tool events, and evidence remain available. Review is static and supports standard expand, collapse, filtering, and file downloads.
+- **Home.** The visible playback control is keyboard-accessible. A parallel HTML list exposes agent names, statuses, and parent assignments to screen readers.
+- **Studio.** Focusable cards, the activity list, inspector tabs, and timeline let viewers inspect individual events at their own pace. Text labels identify agent phases alongside color.
+- **Reduced motion.** Home skips automatic replay when the device requests reduced motion. Graph changes apply directly and skip animated pulses. Agent states, events, and evidence stay available on both pages.
 
 ## Reviewed projects
 
@@ -28,7 +28,7 @@ The Hacksgiving rules call for an agent running on a Sprite and using at least o
 | --- | --- | --- | --- |
 | 1 | Remotion Skills | Defer. The skills guide agents authoring and rendering React video projects. Studio renders run data and interaction in the browser. | [remotion-dev/skills](https://github.com/remotion-dev/skills) |
 | 2 | Motion Canvas | Defer. Its TypeScript scenes and editor suit scripted vector explainers. The agent topology and sequence here come from the run journal. | [motion-canvas/motion-canvas](https://github.com/motion-canvas/motion-canvas) |
-| 3 | Motion | Adopt for Studio activity-row transitions. Its browser animation API fits the HTML controls and leaves graph geometry under the same layout clock as the SVG edges. | [motiondivision/motion](https://github.com/motiondivision/motion) |
+| 3 | Motion | Adopt for Studio springs and activity-row transitions. Its browser animation API fits the HTML controls and lets the graph share interpolated positions between cards and SVG edges. | [motiondivision/motion](https://github.com/motiondivision/motion) |
 | 4 | Ola | Defer. Numeric interpolation with changing targets is useful for streaming coordinates. The graph uses its existing position interpolation and frame loop. | [franciscop/ola](https://github.com/franciscop/ola) |
 | 5 | Anime.js | Defer. Its timelines and browser animation controls cover similar ground to the Motion and Web Animations used in Studio. | [juliangarnier/anime](https://github.com/juliangarnier/anime) |
 | 6 | Manim | Defer. Its Python scene authoring and rendering suit explanatory animations that can be produced ahead of time. | [ManimCommunity/manim](https://github.com/ManimCommunity/manim) |

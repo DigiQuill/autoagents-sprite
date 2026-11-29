@@ -51,13 +51,19 @@
             </div>
             <ul id="accessible-graph" class="sr-only" aria-label="Agents and assignments"></ul>
           </div>
+          <div class="graph-progress" id="graph-progress" aria-hidden="true" hidden><span id="replay-progress"></span></div>
           <figcaption class="graph-footer">
             <div id="graph-counts" class="graph-counts" hidden>
               <span><strong id="agent-count"></strong> <span id="agent-unit">agents</span></span>
               <span><strong id="tool-count"></strong> <span id="tool-unit">tool calls</span></span>
             </div>
             <p id="graph-event" class="graph-event">Waiting for run data</p>
-            <a class="graph-link" href="/studio">View in Studio <span aria-hidden="true">↗</span></a>
+            <div class="graph-actions">
+              <button class="replay-button" id="replay-button" type="button" hidden>
+                <span class="replay-icon" aria-hidden="true"></span><span id="replay-label">Replay run</span>
+              </button>
+              <a class="graph-link" href="/studio">View in Studio <span aria-hidden="true">↗</span></a>
+            </div>
           </figcaption>
         </figure>
       </div>

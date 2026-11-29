@@ -1,8 +1,8 @@
 .graph-viewport {
   background:
-    radial-gradient(ellipse at 82% 70%, #e4d8f47a, transparent 42%),
-    radial-gradient(ellipse at 22% 12%, #d5e7ffb3, transparent 46%),
-    radial-gradient(circle, #a1b0cd5e 1px, transparent 1.45px) 0 0 / 22px 22px,
+    radial-gradient(ellipse at 78% 69%, #e5d8f398, transparent 48%),
+    radial-gradient(ellipse at 23% 10%, #d0e5ffc4, transparent 52%),
+    radial-gradient(circle, #a0afcb55 1px, transparent 1.55px) 0 0 / 24px 24px,
     #eef3fb;
 }
 
@@ -43,12 +43,14 @@
 
 #graph-stage .branch-card[data-phase="delegated"] {
   --branch-accent: #7059ae;
-  --branch-wash: #ebe3fc;
+  --branch-wash: #e9e0ff;
+  border-color: #bba7e9ab;
 }
 
 #graph-stage .branch-card:is([data-phase="tool"], [data-phase="checking"]) {
   --branch-accent: #166d7c;
   --branch-wash: #dff2f5;
+  border-color: #a1cbd7ae;
 }
 
 #graph-stage .branch-card:is([data-phase="success"], [data-phase="verified"]) {
@@ -100,6 +102,45 @@
   pointer-events: none;
 }
 
+.agent-wave {
+  position: absolute;
+  inset: -3px;
+  border: 2px solid transparent;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.agent-meter {
+  position: absolute;
+  right: 14px;
+  bottom: 6px;
+  left: 15px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.agent-meter::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 52%;
+  border-radius: inherit;
+  background: var(--branch-accent);
+  content: "";
+}
+
+.graph-viewport[data-live="true"] .branch-card:is([data-phase="thinking"], [data-phase="tool"], [data-phase="checking"]) .agent-meter {
+  background: color-mix(in srgb, var(--branch-accent) 20%, transparent);
+  opacity: .88;
+}
+
+.graph-viewport[data-live="true"] .branch-card:is([data-phase="thinking"], [data-phase="tool"], [data-phase="checking"]) .agent-meter::after {
+  animation: axis-working 1.75s cubic-bezier(.4,0,.25,1) infinite;
+}
+
 .agent-effect::before,
 .agent-effect::after {
   position: absolute;
@@ -122,6 +163,10 @@
 }
 
 @keyframes axis-orbit { to { transform: rotate(1turn); } }
+@keyframes axis-working {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
 @keyframes axis-breathe {
   0% { transform: scale(.8); opacity: .9; }
   75%, 100% { transform: scale(1.9); opacity: 0; }
@@ -129,7 +174,6 @@
 
 #graph-edges .edge {
   --branch-line: #9eafd0;
-  --branch-packet: #607bc9;
 }
 
 #graph-edges .edge[data-phase="delegated"] { --branch-line: #aa94ce; }
@@ -145,18 +189,32 @@
   transition: stroke .28s;
 }
 
-#graph-edges .edge .edge-signal {
-  stroke: var(--branch-packet);
-  stroke-width: 3;
-  opacity: 0;
-  vector-effect: non-scaling-stroke;
-}
-
 .edge-joint {
   fill: #f9fbff;
   stroke: var(--branch-line);
   stroke-width: 1.4;
   vector-effect: non-scaling-stroke;
+}
+
+.packet-tail {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: .72;
+  vector-effect: non-scaling-stroke;
+}
+
+.packet-halo { fill: currentColor; opacity: .16; }
+.packet-core { fill: #fcfdff; stroke: currentColor; stroke-width: 2.5; }
+.branch-packet { pointer-events: none; }
+
+.graph-wash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 38%, color-mix(in srgb, var(--wash-color) 32%, transparent), transparent 65%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .event-facts {
@@ -182,5 +240,7 @@
   #graph-stage .branch-card,
   #graph-edges .edge .edge-base { transition: none; }
   .graph-viewport[data-live="true"] .branch-card .agent-effect::before,
-  .graph-viewport[data-live="true"] .branch-card .agent-effect::after { animation: none; }
+  .graph-viewport[data-live="true"] .branch-card .agent-effect::after,
+  .graph-viewport[data-live="true"] .branch-card .agent-meter::after { animation: none; }
+  .graph-viewport[data-live="true"] .branch-card .agent-meter { opacity: 0; }
 }
