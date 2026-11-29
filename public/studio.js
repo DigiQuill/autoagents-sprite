@@ -1,13 +1,16 @@
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map((node) => [node.id, node]));
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const card = { width: 190, height: 66, row: 94, column: 246, margin: 29 };
+const cards = {
+  regular: { width: 184, height: 78, gap: 32, stem: 70, margin: 22 },
+  compact: { width: 160, height: 78, gap: 19, stem: 67, margin: 15 },
+};
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const running = new Set(['running', 'active', 'in-progress', 'working']);
 const completed = new Set(['complete', 'completed', 'finished', 'passed', 'succeeded', 'success', 'verified']);
 const failed = new Set(['blocked', 'canceled', 'cancelled', 'error', 'failed', 'interrupted', 'timeout', 'timed-out']);
 const graph = {
   nodes: new Map(), edges: new Map(), width: 0, height: 0, zoom: 1, fit: true,
-  layoutKey: '', vertical: false, frame: 0,
+  layoutKey: '', frame: 0, size: cards.regular,
 };
 const state = {
   run: null, current: false, events: [], pending: new Map(), preSnapshot: new Map(),
@@ -110,40 +113,47 @@ function describe(event) {
     return { kind: 'tool', icon: '↗', label: words(tool || type) + (tool ? ' · ' + words(type) : '') };
   }
   if (/model|provider|completion/.test(type)) {
-    return { kind: 'model', icon: '≈', label: words(type) };
+    const activity = { 'model.queued': 'Waiting for model', 'model.started': 'Model started', 'model.finished': 'Model returned' }[type];
+    return { kind: 'model', icon: '≈', label: activity ?? words(type) };
   }
   if (/decision/.test(type)) {
     return { kind: 'decision', icon: '◇', label: 'Decision' + (data.action ? ' · ' + words(data.action) : '') };
   }
   if (/delegat/.test(type)) {
-    return { kind: 'delegation', icon: '↳', label: 'Delegated' + (data.childIds?.length ? ' · ' + data.childIds.length + ' agents' : '') };
+    const count = data.childIds?.length;
+    const label = count ? 'Delegated · ' + count + (count === 1 ? ' agent' : ' agents') : 'Delegated';
+    return { kind: 'delegation', icon: '↳', label };
   }
   return { kind: 'agent', icon: '·', label: type === 'node.updated' && data.node?.status ? words(data.node.status) : words(type) };
 }
 
 function phaseOf(node, event, nodes) {
-  const runtimeToolActive = event?.type === 'tool.running' && event.data?.actor === 'runtime';
-  if (tone(node.status) !== 'running' && !runtimeToolActive) {
-    return { kind: '', label: words(node.status) || 'Assigned' };
-  }
+  const runtimeTool = event?.type?.startsWith('tool.') && event.data?.actor === 'runtime';
   const name = words(event?.data?.name ?? event?.data?.tool);
+  const checking = /verify|check/i.test(name);
+  if (tone(node.status) !== 'running' && !runtimeTool) {
+    return { kind: tone(node.status), label: words(node.status) || 'Assigned' };
+  }
   switch (event?.type) {
-    case 'model.queued': return { kind: '', label: 'Queued for model' };
+    case 'model.queued': return { kind: 'queued', label: 'Queued for model' };
     case 'model.started': return { kind: 'thinking', label: 'Thinking' };
-    case 'model.finished': return { kind: '', label: tone(event.data?.status) === 'error' ? 'Model call failed' : 'Model returned' };
-    case 'tool.started': return { kind: '', label: name ? 'Queued · ' + name : 'Tool queued' };
-    case 'tool.running': return { kind: 'tool', label: name || 'Running tool' };
-    case 'tool.finished': return { kind: '', label: tone(event.data?.status) === 'error'
-      ? (name ? 'Failed · ' + name : 'Tool failed') : (name ? 'Returned · ' + name : 'Tool returned') };
+    case 'model.finished': return { kind: 'returning', label: tone(event.data?.status) === 'error' ? 'Model call failed' : 'Model returned' };
+    case 'tool.started': return { kind: 'queued', label: name ? 'Queued · ' + name : 'Tool queued' };
+    case 'tool.running': return { kind: checking ? 'checking' : 'tool', label: name || 'Running tool' };
+    case 'tool.finished': {
+      if (event.data?.output?.passed) return { kind: 'verified', label: 'Verification passed' };
+      if (tone(event.data?.status) === 'error') return { kind: 'error', label: name ? 'Failed · ' + name : 'Tool failed' };
+      return { kind: 'returning', label: name ? 'Returned · ' + name : 'Tool returned' };
+    }
     case 'node.delegated': {
       const children = event.data?.childIds ?? [];
       const pending = children.some((id) => !nodes.has(id) || ['waiting', 'running'].includes(tone(nodes.get(id).status)));
-      return { kind: '', label: pending ? 'Waiting for children' : 'Children returned' };
+      return { kind: pending ? 'delegated' : 'returning', label: pending ? 'Waiting for children' : 'Children returned' };
     }
     case 'node.decision':
-      return { kind: '', label: { delegate: 'Preparing delegation', tool: 'Tool selected',
+      return { kind: event.data?.action === 'delegate' ? 'delegated' : 'working', label: { delegate: 'Preparing delegation', tool: 'Tool selected',
         finish: 'Finalizing result', invalid: 'Revising decision' }[event.data?.action] || 'Decision recorded' };
-    default: return { kind: '', label: words(node.status) };
+    default: return { kind: 'working', label: words(node.status) };
   }
 }
 
@@ -222,8 +232,11 @@ function nodesAt(visible, followsLatest) {
   }
 
   const seenIds = new Set(visible.map(({ event }) => event.nodeId));
+  const journaledBirths = new Set(state.events.filter(({ event }) => event.type === 'node.created')
+    .map(({ event }) => event.data?.node?.id ?? event.nodeId));
   const end = parseDate(stamp(visible.at(-1)?.event));
   for (const node of all) {
+    if (journaledBirths.has(node.id)) continue;
     const since = parseDate(node.startedAt);
     if (!seenIds.has(node.id) && !(since <= end)) continue;
     if (parseDate(node.finishedAt) <= end) {
@@ -240,7 +253,7 @@ function nodesAt(visible, followsLatest) {
   return nodes;
 }
 
-function placeNodes(nodes, vertical) {
+function placeNodes(nodes, size) {
   const positions = new Map();
   const children = new Map();
   let nextRow = 0;
@@ -259,17 +272,17 @@ function placeNodes(nodes, vertical) {
     const subordinates = (children.get(node.id) ?? []).map((child) => place(child, level + 1)).filter(Number.isFinite);
     const cross = subordinates.length
       ? (subordinates[0] + subordinates.at(-1)) / 2
-      : card.margin + nextRow++ * (vertical ? card.width + 28 : card.row);
-    position.x = vertical ? cross : level * card.column + card.margin;
-    position.y = vertical ? level * (card.height + 35) + card.margin : cross;
+      : size.margin + nextRow++ * (size.width + size.gap);
+    position.x = cross;
+    position.y = level * (size.height + size.stem) + size.margin;
     return cross;
   }
   for (const root of children.get(null) ?? []) place(root, 0);
   for (const node of nodes.values()) place(node, 0);
   return {
     positions,
-    width: (vertical ? Math.max(0, nextRow - 1) * (card.width + 28) : depth * card.column) + card.width + card.margin * 2,
-    height: (vertical ? depth * (card.height + 35) : Math.max(0, nextRow - 1) * card.row) + card.height + card.margin * 2,
+    width: Math.max(0, nextRow - 1) * (size.width + size.gap) + size.width + size.margin * 2,
+    height: depth * (size.height + size.stem) + size.height + size.margin * 2,
   };
 }
 
@@ -279,7 +292,7 @@ function setZoom(value, fit = false) {
     const windowHeight = ui['graph-viewport'].clientHeight - 10;
     value = Math.min(1, windowWidth / (graph.width || 1), windowHeight / (graph.height || 1));
   }
-  graph.zoom = Math.min(1.7, Math.max(fit ? .63 : .45, value));
+  graph.zoom = Math.min(1.65, Math.max(fit ? .68 : .43, value));
   graph.fit = fit;
   ui['graph-stage'].style.transform = 'scale(' + graph.zoom + ')';
   ui['graph-stage'].style.top = Math.max(0, (ui['graph-viewport'].clientHeight - graph.height * graph.zoom) / 2) + 'px';
@@ -295,17 +308,22 @@ function edgeView(id) {
   group.classList.add('edge');
   const base = document.createElementNS(svgNamespace, 'path');
   base.classList.add('edge-base');
+  base.setAttribute('pathLength', '100');
   const signal = document.createElementNS(svgNamespace, 'path');
   signal.classList.add('edge-signal');
   signal.setAttribute('pathLength', '100');
-  group.append(base, signal);
+  const joint = document.createElementNS(svgNamespace, 'circle');
+  joint.classList.add('edge-joint');
+  joint.setAttribute('r', '3');
+  group.append(base, signal, joint);
   ui['graph-edges'].append(group);
-  view = { group, base, signal };
+  view = { group, base, signal, joint };
   graph.edges.set(id, view);
   return view;
 }
 
 function drawPositions() {
+  const size = graph.size;
   for (const view of graph.nodes.values()) {
     view.button.style.left = view.x + 'px';
     view.button.style.top = view.y + 'px';
@@ -314,37 +332,41 @@ function drawPositions() {
     const child = graph.nodes.get(id);
     const parent = graph.nodes.get(child?.node.parentId);
     if (!parent || !child) continue;
-    const x1 = parent.x + (graph.vertical ? card.width / 2 : card.width);
-    const x2 = child.x + (graph.vertical ? card.width / 2 : 0);
-    const y1 = parent.y + (graph.vertical ? card.height : card.height / 2);
-    const y2 = child.y + (graph.vertical ? 0 : card.height / 2);
-    const bend = graph.vertical ? (y1 + y2) / 2 : (x1 + x2) / 2;
-    const path = graph.vertical
-      ? `M ${x1} ${y1} C ${x1} ${bend}, ${x2} ${bend}, ${x2} ${y2}`
-      : `M ${x1} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x2} ${y2}`;
+    const x1 = parent.x + size.width / 2;
+    const x2 = child.x + size.width / 2;
+    const y1 = parent.y + size.height;
+    const y2 = child.y;
+    const separation = Math.max(0, y2 - y1);
+    const drift = Math.min(.76, .44 + Math.abs(x2 - x1) / 1300);
+    const path = `M ${x1} ${y1} C ${x1} ${y1 + separation * drift}, ${x2} ${y2 - separation * drift}, ${x2} ${y2}`;
     edge.base.setAttribute('d', path);
     edge.signal.setAttribute('d', path);
+    edge.joint.setAttribute('cx', x2);
+    edge.joint.setAttribute('cy', y2);
   }
 }
 
-function moveGraph(layout) {
+function moveGraph(layout, animate) {
   cancelAnimationFrame(graph.frame);
   const moving = [];
-  for (const [id, view] of graph.nodes) {
-    const destination = layout.positions.get(id);
-    if (!destination) continue;
-    if (!Number.isFinite(view.x) || reducedMotion.matches) {
-      Object.assign(view, destination);
-    } else if (view.x !== destination.x || view.y !== destination.y) {
-      moving.push({ view, fromX: view.x, fromY: view.y, destination });
+  for (const [id, destination] of layout.positions) {
+    const view = graph.nodes.get(id);
+    if (!Number.isFinite(view.x)) {
+      const parent = graph.nodes.get(view.node.parentId);
+      const origin = layout.positions.get(view.node.parentId);
+      view.x = animate && origin ? (origin.x + (destination.x - origin.x) * .64) : destination.x;
+      view.y = animate && parent ? destination.y - 22 : destination.y;
     }
+    if (animate && (view.x !== destination.x || view.y !== destination.y)) {
+      moving.push({ view, fromX: view.x, fromY: view.y, destination });
+    } else Object.assign(view, destination);
   }
   drawPositions();
-  if (!moving.length) return;
+  if (!moving.length) { graph.frame = 0; return; }
   const started = performance.now();
   function animatePositions(time) {
-    const progress = Math.min((time - started) / 240, 1);
-    const easing = 1 - (1 - progress) ** 3;
+    const progress = reducedMotion.matches ? 1 : Math.min((time - started) / 540, 1);
+    const easing = 1 - (1 - progress) ** 4;
     for (const { view, fromX, fromY, destination } of moving) {
       view.x = fromX + (destination.x - fromX) * easing;
       view.y = fromY + (destination.y - fromY) * easing;
@@ -353,6 +375,29 @@ function moveGraph(layout) {
     graph.frame = progress < 1 ? requestAnimationFrame(animatePositions) : 0;
   }
   graph.frame = requestAnimationFrame(animatePositions);
+}
+
+function revealGraph(nodes, animate) {
+  let index = 0;
+  for (const [id, view] of graph.nodes) {
+    if (!view.fresh) continue;
+    view.fresh = false;
+    const edge = graph.edges.get(id);
+    if (!animate) continue;
+    const delay = Math.min(index++ * 70, 360);
+    if (edge && nodes.has(view.node.parentId)) {
+      edge.base.animate([
+        { strokeDasharray: '0 100', opacity: .6 },
+        { strokeDasharray: '100 0', opacity: 1 },
+      ], { duration: 500, delay, easing: 'cubic-bezier(.22,.64,.2,1)', fill: 'backwards' });
+      edge.joint.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: delay + 280, fill: 'backwards' });
+    }
+    view.button.animate([
+      { opacity: 0, transform: 'translateY(-9px) scale(.91)' },
+      { opacity: 1, transform: 'translateY(2px) scale(1.015)', offset: .81 },
+      { opacity: 1, transform: 'translateY(0) scale(1)' },
+    ], { duration: 510, delay: delay + (edge ? 95 : 0), easing: 'cubic-bezier(.21,.65,.27,1)', fill: 'backwards' });
+  }
 }
 
 function selectAgent(id) {
@@ -366,10 +411,10 @@ function onAgentKey(event, id) {
   const siblings = [...graph.nodes.values()].filter((view) => view.node.parentId === node.parentId);
   const index = siblings.findIndex((view) => view.node.id === id);
   const next = {
-    ArrowLeft: () => graph.nodes.get(node.parentId),
-    ArrowRight: () => [...graph.nodes.values()].find((view) => view.node.parentId === id),
-    ArrowUp: () => siblings[index - 1],
-    ArrowDown: () => siblings[index + 1],
+    ArrowUp: () => graph.nodes.get(node.parentId),
+    ArrowDown: () => [...graph.nodes.values()].find((view) => view.node.parentId === id),
+    ArrowLeft: () => siblings[index - 1],
+    ArrowRight: () => siblings[index + 1],
   }[event.key]?.();
   if (!next) return;
   event.preventDefault();
@@ -378,8 +423,9 @@ function onAgentKey(event, id) {
   next.button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-function syncGraph(nodes, phases, live) {
-  ui['graph-viewport'].dataset.live = String(live);
+function syncGraph(nodes, phases, moving) {
+  const animate = !reducedMotion.matches && (moving || state.signals.length > 0);
+  ui['graph-viewport'].dataset.live = String(moving);
   for (const [id, view] of graph.nodes) {
     if (!nodes.has(id)) {
       view.button.remove();
@@ -396,18 +442,20 @@ function syncGraph(nodes, phases, live) {
     let view = graph.nodes.get(node.id);
     if (!view) {
       const button = element('button', 'branch-card');
-      const mark = element('span', 'agent-mark', node.parentId ? '↳' : '◆');
+      const mark = element('span', 'agent-mark', node.parentId ? '⌬' : '✦');
       mark.setAttribute('aria-hidden', 'true');
+      const effect = element('span', 'agent-effect');
+      effect.setAttribute('aria-hidden', 'true');
       const name = element('span', 'agent-name');
       const status = element('span', 'agent-status');
       const copy = element('span', 'agent-copy');
       copy.append(name, status);
       button.type = 'button';
-      button.append(mark, copy);
+      button.append(mark, copy, effect);
       button.addEventListener('click', () => selectAgent(node.id));
       button.addEventListener('keydown', (event) => onAgentKey(event, node.id));
       ui['graph-nodes'].append(button);
-      view = { button, name, status, node };
+      view = { button, name, status, node, fresh: true };
       graph.nodes.set(node.id, view);
     }
     view.node = node;
@@ -417,24 +465,46 @@ function syncGraph(nodes, phases, live) {
     view.status.title = phase.label;
     view.button.dataset.tone = tone(node.status);
     view.button.dataset.phase = phase.kind;
+    view.button.dataset.root = String(!node.parentId);
     view.button.setAttribute('aria-pressed', String(state.node === node.id));
-    if (nodes.has(node.parentId)) edgeView(node.id).group.dataset.tone = tone(node.status);
+    if (nodes.has(node.parentId)) {
+      const { group } = edgeView(node.id);
+      group.dataset.tone = tone(node.status);
+      group.dataset.phase = phase.kind;
+    }
   }
   ui['graph-empty'].hidden = nodes.size > 0;
   ui['graph-spacer'].hidden = nodes.size === 0;
-  graph.vertical = ui['graph-viewport'].clientWidth < 540;
-  const layoutKey = JSON.stringify([graph.vertical, ...[...nodes.values()].map(({ id, parentId }) => [id, parentId])]);
+  graph.size = ui['graph-viewport'].clientWidth < 515 ? cards.compact : cards.regular;
+  const layoutKey = JSON.stringify([graph.size.width, ...[...nodes.values()].map(({ id, parentId }) => [id, parentId])]);
   if (layoutKey !== graph.layoutKey) {
     graph.layoutKey = layoutKey;
-    const layout = placeNodes(nodes, graph.vertical);
+    const layout = placeNodes(nodes, graph.size);
     graph.width = layout.width;
     graph.height = layout.height;
     ui['graph-stage'].style.width = graph.width + 'px';
     ui['graph-stage'].style.height = graph.height + 'px';
+    ui['graph-stage'].style.setProperty('--card-width', graph.size.width + 'px');
+    ui['graph-stage'].style.setProperty('--card-height', graph.size.height + 'px');
     ui['graph-edges'].setAttribute('width', graph.width);
     ui['graph-edges'].setAttribute('height', graph.height);
     setZoom(graph.zoom, graph.fit);
-    moveGraph(layout);
+    moveGraph(layout, animate);
+    revealGraph(nodes, animate);
+    const launched = [...state.signals].reverse().find(({ event }) =>
+      event.type === 'node.created' && event.data?.node?.parentId);
+    const location = launched && layout.positions.get(launched.event.nodeId ?? launched.event.data.node.id);
+    if (location && moving && graph.fit) {
+      const viewport = ui['graph-viewport'];
+      const bottom = ui['graph-stage'].offsetTop + (location.y + graph.size.height + 11) * graph.zoom;
+      const top = bottom - viewport.clientHeight;
+      const right = ui['graph-spacer'].offsetLeft + (location.x + graph.size.width + 11) * graph.zoom;
+      const left = right - viewport.clientWidth;
+      if (top > viewport.scrollTop || left > viewport.scrollLeft) {
+        viewport.scrollTo({ top: Math.max(viewport.scrollTop, top), left: Math.max(viewport.scrollLeft, left),
+          behavior: animate ? 'smooth' : 'instant' });
+      }
+    }
   }
 }
 
@@ -550,7 +620,7 @@ function switchTab(name) {
   queuePaint();
 }
 
-function renderInspector(nodes, visible, followsLatest) {
+function renderInspector(nodes, visible, followsLatest, phases) {
   const node = nodes.get(state.node);
   const selected = visible.find(({ key }) => key === state.event)?.event;
   const panel = ui['inspector-content'];
@@ -578,7 +648,8 @@ function renderInspector(nodes, visible, followsLatest) {
 
   if (state.tab === 'agent') {
     if (node) {
-      const badge = element('span', 'state', words(node.status));
+      const phase = phaseOf(node, phases.get(node.id), nodes);
+      const badge = element('span', 'state', phase.label);
       badge.dataset.tone = tone(node.status);
       body.append(element('h3', '', node.title || 'Agent'), badge);
       const parent = nodes.get(node.parentId);
@@ -612,7 +683,43 @@ function renderInspector(nodes, visible, followsLatest) {
       const { node: _node, ...eventDetails } = selected.data ?? {};
       body.append(element('h3', '', describe(selected).label), element('p', 'detail-time',
         [source?.title, eventOffset(selected)].filter(Boolean).join(' · ')));
-      field(body, 'Recorded details', Object.keys(eventDetails).length ? eventDetails : null, 'pre');
+      const duration = eventDetails.durationMs;
+      const facts = element('dl', 'event-facts');
+      for (const [label, value] of [
+        ['Status', words(eventDetails.status ?? _node?.status)],
+        ['Model turn', eventDetails.turn],
+        ['Elapsed', Number.isFinite(duration) ? (duration >= 1000 ? (duration / 1000).toFixed(1) + ' s' : duration + ' ms') : null],
+        ['Tool', words(eventDetails.name ?? eventDetails.tool)],
+        ['Connector', eventDetails.output?.connector],
+      ]) {
+        if (!value) continue;
+        const pair = element('div');
+        pair.append(element('dt', '', label), element('dd', '', value));
+        facts.append(pair);
+      }
+      if (facts.childElementCount) body.append(facts);
+      for (const id of eventDetails.childIds ?? []) {
+        const child = nodes.get(id);
+        if (!child) continue;
+        const button = element('button', 'inspector-link', 'Open ' + child.title);
+        button.type = 'button';
+        button.addEventListener('click', () => selectAgent(child.id));
+        body.append(button);
+      }
+      const receipt = eventDetails.output;
+      const sourceUrl = linkTo(receipt?.sourceUrl ?? receipt?.url);
+      if (sourceUrl) {
+        const anchor = element('a', 'source-link', receipt.repository ?? 'Open source');
+        anchor.href = sourceUrl.href;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        body.append(anchor);
+      }
+      if (Object.keys(eventDetails).length) {
+        const details = element('details', 'journal-details');
+        details.append(element('summary', '', 'Raw event'), element('pre', '', pretty(eventDetails)));
+        body.append(details);
+      }
     } else noContent('Select an event in Activity to see what happened.');
   } else if (state.tab === 'sources') {
     for (const source of sources) {
@@ -642,13 +749,18 @@ function renderInspector(nodes, visible, followsLatest) {
   panel.scrollTop = scroll;
 }
 
+const eventColors = {
+  model: '#5068c6', tool: '#147f8a', verification: '#20816d', error: '#b04062',
+  delegation: '#8063c3', decision: '#9765af', agent: '#5d70b9',
+};
+
 function animateEvent({ key, event }, delay = 0) {
   if (reducedMotion.matches) return;
   const row = state.rows.get(key)?.button;
   const cardView = graph.nodes.get(event.nodeId);
   const edge = graph.edges.get(event.nodeId);
   const kind = describe(event).kind;
-  const color = kind === 'tool' || kind === 'verification' ? '#74e7ca' : kind === 'error' ? '#ffac9e' : '#d5fa57';
+  const color = eventColors[kind];
   if (row) {
     let animated = false;
     try {
@@ -665,15 +777,20 @@ function animateEvent({ key, event }, delay = 0) {
     }
   }
   cardView?.button.animate([
-    { boxShadow: '0 0 0 1px ' + color + 'c9, 0 0 23px ' + color + '30' },
-    { boxShadow: '0 0 0 5px transparent, 0 0 31px transparent' },
-  ], { delay, duration: 620, easing: 'ease-out' });
+    { boxShadow: '0 0 0 1px ' + color + 'a0, 0 0 22px ' + color + '24' },
+    { boxShadow: '0 0 0 5px transparent, 0 0 25px transparent' },
+  ], { delay, duration: 620, easing: 'ease-out', composite: 'add' });
   const downstream = event.data?.childIds ?? [];
+  const returning = event.type?.endsWith('.finished') || (event.type === 'node.updated' && tone(event.data?.node?.status) === 'success');
   for (const signal of [edge, ...downstream.map((child) => graph.edges.get(child))]) {
+    const start = returning && signal === edge ? -92 : 13;
+    const finish = returning && signal === edge ? 13 : -92;
     signal?.signal.animate([
-      { opacity: 0.9, strokeDasharray: '14 100', strokeDashoffset: 16 },
-      { opacity: 0, strokeDasharray: '14 100', strokeDashoffset: -98 },
-    ], { delay, duration: 675, easing: 'ease-out' });
+      { opacity: 0, stroke: color, strokeDasharray: '10 100', strokeDashoffset: start },
+      { opacity: .95, offset: .22 },
+      { opacity: .95, offset: .82 },
+      { opacity: 0, stroke: color, strokeDasharray: '10 100', strokeDashoffset: finish },
+    ], { delay, duration: kind === 'delegation' ? 580 : 460, easing: 'linear' });
   }
 }
 
@@ -730,10 +847,10 @@ function paint() {
   ui.follow.setAttribute('aria-pressed', String(following));
   for (const control of ['zoom-out', 'fit', 'zoom-in']) ui[control].disabled = !nodes.size;
   updateClock();
-  syncGraph(nodes, phases, following && state.current && tone(status) === 'running');
+  syncGraph(nodes, phases, state.playing || (following && state.current && tone(status) === 'running'));
   showLatest(visible, nodes);
   syncActivity(visible, nodes, following);
-  renderInspector(nodes, visible, following);
+  renderInspector(nodes, visible, following, phases);
   state.signals.splice(0).forEach((entry, index) => animateEvent(entry, Math.min(index * 27, 1350)));
 }
 
@@ -807,20 +924,40 @@ new ResizeObserver(() => {
   queuePaint();
 }).observe(ui['graph-viewport']);
 
+const watchKey = 'axis:watch-run';
+const runIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+let watchedRunId = null;
+try {
+  const stored = sessionStorage.getItem(watchKey);
+  if (runIdPattern.test(stored ?? '')) watchedRunId = stored;
+} catch {}
+
+function scopedUrl(path) {
+  return watchedRunId ? path + '?run=' + encodeURIComponent(watchedRunId) : path;
+}
+
+let watchGeneration = 0;
 async function fetchSnapshot() {
+  const generation = watchGeneration;
   const revision = streamSnapshotCount;
   try {
-    const response = await fetch('/api/studio', { cache: 'no-store' });
+    const response = await fetch(scopedUrl('/api/studio'), { cache: 'no-store' });
+    if (generation !== watchGeneration) return;
+    if (watchedRunId && [401, 403, 404].includes(response.status)) {
+      window.dispatchEvent(new CustomEvent(watchKey, { detail: { id: null } }));
+      return;
+    }
     if (!response.ok) throw new Error();
     const results = await response.json();
-    if (streamSnapshotCount === revision) applySnapshot(results);
+    if (generation === watchGeneration && streamSnapshotCount === revision &&
+        (!watchedRunId || results.current?.id === watchedRunId)) applySnapshot(results);
   } catch {
-    if (state.run || streamSnapshotCount !== revision) return;
+    if (generation !== watchGeneration || watchedRunId || state.run || streamSnapshotCount !== revision) return;
     try {
       const fallback = await fetch('/api/review', { cache: 'no-store' });
       if (!fallback.ok) return;
       const { run } = await fallback.json();
-      if (streamSnapshotCount === revision) applySnapshot({ review: run, current: null });
+      if (generation === watchGeneration && streamSnapshotCount === revision) applySnapshot({ review: run, current: null });
     } catch {}
   }
 }
@@ -828,20 +965,49 @@ async function fetchSnapshot() {
 let stream;
 function connectStream() {
   if (stream || document.hidden) return;
-  stream = new EventSource('/api/studio/events');
-  stream.addEventListener('open', () => setConnection('open'));
-  stream.addEventListener('error', () => setConnection('retrying'));
-  stream.addEventListener('snapshot', (message) => {
+  const connection = new EventSource(scopedUrl('/api/studio/events'));
+  stream = connection;
+  connection.addEventListener('open', () => { if (connection === stream) setConnection('open'); });
+  connection.addEventListener('error', () => {
+    if (connection !== stream) return;
+    setConnection('retrying');
+    if (connection.readyState === EventSource.CLOSED && watchedRunId) fetchSnapshot();
+  });
+  connection.addEventListener('snapshot', (message) => {
+    if (connection !== stream) return;
     try {
       const snapshot = JSON.parse(message.data);
+      if (watchedRunId && snapshot.current?.id !== watchedRunId) return;
       streamSnapshotCount += 1;
       applySnapshot(snapshot);
     } catch {}
   });
-  stream.addEventListener('activity', (message) => {
-    try { applyActivity(JSON.parse(message.data)); } catch {}
+  connection.addEventListener('activity', (message) => {
+    if (connection !== stream) return;
+    try {
+      const activity = JSON.parse(message.data);
+      if (!watchedRunId || activity.runId === watchedRunId) applyActivity(activity);
+    } catch {}
   });
 }
+window.addEventListener(watchKey, (event) => {
+  const id = event.detail?.id;
+  if (id !== null && (typeof id !== 'string' || !runIdPattern.test(id))) return;
+  if (watchedRunId === id) return;
+  watchedRunId = id;
+  try {
+    if (id) sessionStorage.setItem(watchKey, id);
+    else sessionStorage.removeItem(watchKey);
+  } catch {}
+  watchGeneration += 1;
+  stream?.close();
+  stream = null;
+  state.preSnapshot.clear();
+  applySnapshot({ current: null, review: null });
+  setConnection('connecting');
+  connectStream();
+  fetchSnapshot();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stream?.close();

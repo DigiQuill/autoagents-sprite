@@ -8,22 +8,24 @@ const iso = (value) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d.*Z$/.te
 const id = (value) => typeof value === 'string' && uuid.test(value) ? value : undefined;
 const integer = (value) => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
-function titleFor(node) {
+function titleFor(node, privateRun) {
   if (!node.parentId) return 'Master agent';
   const title = typeof node.title === 'string' ? node.title.trim() : '';
+  if (privateRun && title) return title.slice(0, 120);
   return safeLabel.test(title) && !/(?:\/\/|[a-z0-9_-]{20,})/i.test(title)
     ? title : 'Specialist';
 }
 
-export function studioNode(node) {
+export function studioNode(node, privateRun = false) {
   return {
     id: id(node.id),
     parentId: id(node.parentId) ?? null,
-    title: titleFor(node),
+    title: titleFor(node, privateRun),
     depth: integer(node.depth),
     status: nodeStatuses.has(node.status) ? node.status : 'queued',
     startedAt: iso(node.startedAt),
     finishedAt: iso(node.finishedAt),
+    ...(privateRun && { assignment: node.assignment, result: node.result, error: node.error }),
   };
 }
 
@@ -58,7 +60,7 @@ function receipt(value, repository) {
   };
 }
 
-export function studioEvent(event, sequence, repository) {
+export function studioEvent(event, sequence, repository, privateRun = false) {
   const data = event.data ?? {};
   const name = typeof data.name === 'string' && /^[a-z_]{1,50}$/.test(data.name) ? data.name : undefined;
   return {
@@ -67,7 +69,7 @@ export function studioEvent(event, sequence, repository) {
     time: iso(event.time ?? event.at),
     sequence,
     data: {
-      node: id(data.node?.id) ? studioNode(data.node) : undefined,
+      node: id(data.node?.id) ? studioNode(data.node, privateRun) : undefined,
       childIds: Array.isArray(data.childIds) ? data.childIds.filter(id) : undefined,
       status: nodeStatuses.has(data.status) ? data.status : undefined,
       action: actions.has(data.action) ? data.action : undefined,
@@ -81,24 +83,26 @@ export function studioEvent(event, sequence, repository) {
   };
 }
 
-export function studioRun(run, repository) {
+export function studioRun(run, repository, privateRun = false) {
   if (!run) return null;
   return {
     id: id(run.id),
-    goal: 'Build a verified quick reference from the Fly Sprites SDK.',
+    goal: privateRun ? run.goal : 'Build a verified quick reference from the Fly Sprites SDK.',
     status: nodeStatuses.has(run.status) ? run.status : 'queued',
     startedAt: iso(run.startedAt),
     finishedAt: iso(run.finishedAt),
     provider: typeof run.provider === 'string' && safeLabel.test(run.provider) ? run.provider : 'Configured model',
-    nodes: run.nodes.map(studioNode),
-    events: run.events.map((event, index) => studioEvent(event, index + 1, repository)),
-    result: run.status === 'completed' ? { summary: 'The run completed. Evidence and tool outcomes are in the activity log.' } : null,
-    artifacts: [],
+    nodes: run.nodes.map((node) => studioNode(node, privateRun)),
+    events: run.events.map((event, index) => studioEvent(event, index + 1, repository, privateRun)),
+    result: privateRun ? run.result : run.status === 'completed'
+      ? { summary: 'The run completed. Evidence and tool outcomes are in the activity log.' } : null,
+    ...(privateRun && { error: run.error }),
+    artifacts: privateRun ? (run.artifacts ?? []) : [],
   };
 }
 
 export function createStudioFeed(snapshot) {
-  const clients = new Set();
+  const clients = new Map();
   function send(res, kind, value, cursor) {
     if (res.destroyed || res.writableEnded) return;
     const frame = (cursor ? 'id: ' + cursor + '\n' : '') + 'event: ' + kind + '\ndata: ' + JSON.stringify(value) + '\n\n';
@@ -108,17 +112,17 @@ export function createStudioFeed(snapshot) {
     send(client, 'activity', { runId, event }, runId + ':' + event.sequence);
   }
   return {
-    open(req, res, headers) {
+    open(req, res, headers, run = null) {
       if (clients.size >= 32) {
         res.writeHead(503, { ...headers, 'retry-after': '10' });
         return res.end('The live feed is full. Try the run snapshot.');
       }
-      const state = snapshot();
+      const state = snapshot(run);
       res.writeHead(200, { ...headers, 'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
       res.flushHeaders();
       res.write('retry: 6000\n\n');
-      clients.add(res);
+      clients.set(res, run?.id ?? null);
       const heartbeat = setInterval(() => res.write(': keepalive\n\n'), 12_000);
       const lifetime = setTimeout(() => res.end(), state.current?.status === 'running' ? 55_000 : 18_000);
       res.once('close', () => {
@@ -134,13 +138,21 @@ export function createStudioFeed(snapshot) {
         }
       }
     },
-    activity(runId, event) {
-      for (const client of clients) activityFor(client, runId, event);
+    activity(runId, event, privateRun = false) {
+      const scope = privateRun ? runId : null;
+      for (const [client, clientScope] of clients) {
+        if (clientScope === scope) activityFor(client, runId, event);
+      }
     },
-    refresh() {
-      if (clients.size === 0) return;
-      const state = snapshot();
-      for (const client of clients) send(client, 'snapshot', state);
+    refresh(run = null) {
+      const scope = run?.id ?? null;
+      let state;
+      for (const [client, clientScope] of clients) {
+        if (clientScope === scope) {
+          state ??= snapshot(run);
+          send(client, 'snapshot', state);
+        }
+      }
     },
   };
 }

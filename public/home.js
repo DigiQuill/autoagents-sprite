@@ -4,22 +4,22 @@ const ui = Object.fromEntries(
 const ctx = ui.canvas.getContext("2d");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const colors = {
-  core: "#d5fa57",
-  active: "#d5fa57",
-  complete: "#74e7ca",
-  pending: "#8a9292",
-  error: "#efb7a7",
+  active: "#5269bd",
+  complete: "#6276b0",
+  pending: "#7c8ab5",
+  error: "#b35c7a",
 };
 
 const completeStates = new Set(["completed", "complete", "finished", "succeeded"]);
 const activeStates = new Set(["running", "active", "working"]);
 const liveStates = new Set([...activeStates, "queued", "starting", "pending"]);
-const errorStates = new Set(["failed", "error", "canceled", "cancelled", "blocked"]);
-const state = { mode: "idle", nodes: [], points: [], links: [], run: null };
+const errorStates = new Set(["failed", "error", "canceled", "cancelled", "blocked", "interrupted"]);
+const state = { mode: "idle", nodes: [], points: new Map(), run: null };
 let size = { width: 0, height: 0 };
 let frame = null;
 let fetching = false;
 let refreshTimer;
+let stream;
 
 function nodeState(node) {
   if (completeStates.has(node.status)) return "complete";
@@ -49,10 +49,12 @@ function latestEvent(events, nodes) {
     const tool = displayTool(event.data?.name ?? event.data?.tool);
     if (event.type === "tool.finished" && tool) {
       const status = event.data?.status;
-      return "Last tool · " + tool + (errorStates.has(status) ? " · " + status : "");
+      return (errorStates.has(status) ? "Tool failed · " : "Tool completed · ") + tool;
     }
-    if (event.type === "tool.started" && tool) return "Tool started · " + tool;
+    if ((event.type === "tool.started" || event.type === "tool.running") && tool) return "Using " + tool;
     if (event.type === "node.delegated" && actor) return actor + " delegated work";
+    if (event.type === "node.created" && actor) return actor + " joined the run";
+    if (event.type === "node.updated" && event.data?.node?.status === "completed" && actor) return actor + " finished";
   }
   return "";
 }
@@ -127,148 +129,169 @@ function renderStages(run, events, mode, published) {
   ui["stage-open-file"].hidden = !published || !file?.name;
 }
 
-function layout() {
-  const { width, height } = size;
-  const nodesById = new Map(state.nodes.map((node) => [node.id, node]));
+function previewLayers(nodes, width) {
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
   const children = new Map();
+  const roots = [];
+
   for (const node of nodesById.values()) {
-    const parent = node.parentId === node.id ? null : nodesById.get(node.parentId);
-    const key = parent?.id ?? null;
-    const siblings = children.get(key) ?? [];
-    siblings.push(node);
-    children.set(key, siblings);
-  }
-  const visited = new Set();
-  const points = [];
-  const links = [];
-  const maxDepth = Math.max(1, ...state.nodes.map((node) => Number(node.depth) || 0));
-  const center = { x: width * .49, y: height * .53 };
-
-  function branch(node, level, angle, spread, parent) {
-    if (visited.has(node.id)) return;
-    visited.add(node.id);
-    const distance = level ? Math.min(.96, .23 + .71 * level / maxDepth) : 0;
-    const point = {
-      node,
-      level,
-      x: center.x + Math.cos(angle) * distance * width * .35,
-      y: center.y + Math.sin(angle) * distance * height * .39,
-    };
-    points.push(point);
-    if (parent) links.push({ from: parent, to: point });
-
-    const childrenOfNode = children.get(node.id) ?? [];
-    for (const [index, child] of childrenOfNode.entries()) {
-      const onlyChild = childrenOfNode.length === 1;
-      const offset = onlyChild ? (level ? -.34 : -1.4) : ((index + .5) / childrenOfNode.length - .5) * spread;
-      branch(child, level + 1, angle + offset, Math.min(spread * .69, 2.4), point);
+    if (!nodesById.has(node.parentId) || node.id === node.parentId) {
+      roots.push(node);
+    } else {
+      const siblings = children.get(node.parentId) || [];
+      siblings.push(node);
+      children.set(node.parentId, siblings);
     }
   }
 
-  const roots = children.get(null) ?? [];
-  for (const [index, root] of roots.entries()) {
-    branch(root, index ? 1 : 0, .81 + index * 1.4, Math.PI * 2, null);
+  const layers = [];
+  const visited = new Set();
+  const perLayer = width < 380 ? 2 : 3;
+  let layer = roots;
+  while (layer.length && layers.length < 4) {
+    const visible = layer.filter((node) => !visited.has(node.id)).slice(0, perLayer);
+    if (!visible.length) break;
+    layers.push(visible);
+    for (const node of visible) visited.add(node.id);
+    layer = visible.flatMap((node) => children.get(node.id) || []);
+  }
+  return layers;
+}
+
+function createLabel() {
+  const label = document.createElement("span");
+  label.className = "node-label";
+  const name = document.createElement("span");
+  name.className = "node-title";
+  const status = document.createElement("span");
+  status.className = "node-status";
+  label.append(name, status);
+  ui.labels.append(label);
+  return { label, name, status };
+}
+
+function layout() {
+  const { width, height } = size;
+  if (!width || !height) return;
+  const layers = previewLayers(state.nodes, width);
+  const previous = state.points;
+  const points = new Map();
+  const now = performance.now();
+  const spacing = layers.length > 1 ? Math.min(110, (height - 94) / (layers.length - 1)) : 0;
+  const top = (height - spacing * Math.max(0, layers.length - 1)) / 2;
+  const moving = state.mode === "live" && !reducedMotion.matches && !document.hidden;
+
+  for (const [level, layer] of layers.entries()) {
+    for (const [index, node] of layer.entries()) {
+      const column = Math.min(225, width / layer.length);
+      const x = width / 2 + column * (index - (layer.length - 1) / 2);
+      const y = top + level * spacing;
+      const parent = points.get(node.parentId);
+      const existing = previous.get(node.id);
+      const elements = existing || createLabel();
+      const start = existing || (parent && { x: parent.x, y: Math.min(y, parent.y + 34) }) || { x, y: y - 10 };
+      const point = {
+        ...elements,
+        node,
+        parent,
+        x: moving ? start.x : x,
+        y: moving ? start.y : y,
+        fromX: moving ? start.x : x,
+        fromY: moving ? start.y : y,
+        targetX: x,
+        targetY: y,
+        movedAt: now,
+        bornAt: existing?.bornAt ?? (moving ? now : 0),
+      };
+      const status = nodeState(node);
+      point.label.dataset.level = String(level);
+      point.label.dataset.status = status;
+      point.label.style.setProperty("--node-width", Math.min(178, column - 14) + "px");
+      point.name.textContent = node.title || "Agent";
+      point.status.textContent = { active: "Working", complete: "Completed", pending: "Queued", error: "Stopped" }[status];
+      points.set(node.id, point);
+    }
   }
 
+  for (const point of previous.values()) {
+    if (!points.has(point.node.id)) point.label.remove();
+  }
   state.points = points;
-  state.links = links;
-  const labels = points.length <= 9 ? points : points.filter((point) => point.level <= 1).slice(0, 9);
-  ui.labels.replaceChildren(...labels.map((point) => {
-    const label = document.createElement("span");
-    label.className = "node-label";
-    label.dataset.level = String(point.level);
-    label.dataset.status = nodeState(point.node);
-    label.dataset.side = point.y > height * .53 ? "below" : "above";
-    label.style.left = Math.min(width - 44, Math.max(44, point.x)) + "px";
-    label.style.top = Math.max(45, point.y) + "px";
-    label.textContent = point.node.title || "Agent";
-    return label;
-  }));
 }
 
-function backdrop(width, height) {
-  const x = width * .49;
-  const y = height * .53;
-  const radius = Math.min(width, height) * .57;
-  const glow = ctx.createRadialGradient(x, y, 3, x, y, radius);
-  glow.addColorStop(0, "rgba(163, 197, 89, 0.14)");
-  glow.addColorStop(.55, "rgba(78, 123, 102, 0.08)");
-  glow.addColorStop(1, "rgba(20, 21, 26, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.fillStyle = "rgba(221, 230, 201, .12)";
-  for (let row = 11; row < height; row += 21) {
-    for (let column = 11; column < width; column += 21) ctx.fillRect(column, row, 1, 1);
-  }
-  ctx.strokeStyle = "rgba(175, 190, 147, .12)";
-  ctx.lineWidth = 1;
-  for (const scale of [.29, .55, .79]) {
-    ctx.beginPath();
-    ctx.ellipse(x, y, width * .42 * scale, height * .49 * scale, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
+function progress(elapsed, duration) {
+  return Math.min(1, Math.max(0, elapsed / duration));
 }
 
-function circle(x, y, radius, color, width = 0) {
+function eased(amount) {
+  return 1 - (1 - amount) ** 3;
+}
+
+function branchPoint(from, to, amount) {
+  const inverse = 1 - amount;
+  return {
+    x: from.x * (inverse ** 3 + 3 * inverse ** 2 * amount) + to.x * (3 * inverse * amount ** 2 + amount ** 3),
+    y: from.y * inverse ** 3 +
+      (from.y + to.y) / 2 * (3 * inverse ** 2 * amount + 3 * inverse * amount ** 2) + to.y * amount ** 3,
+  };
+}
+
+function paintBranch(point, time, moving) {
+  if (!point.parent) return;
+  const from = { x: point.parent.x, y: point.parent.y + 29 };
+  const to = { x: point.x, y: point.y - 29 };
+  if (to.y <= from.y) return;
+  const color = colors[nodeState(point.node)];
+  const reach = moving ? eased(progress(time - point.bornAt, 520)) : 1;
+  const middle = (from.y + to.y) / 2;
   ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  if (width) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.stroke();
+  ctx.moveTo(from.x, from.y);
+  if (reach === 1) {
+    ctx.bezierCurveTo(from.x, middle, to.x, middle, to.x, to.y);
   } else {
+    for (let step = 1; step <= 12; step++) {
+      const { x, y } = branchPoint(from, to, reach * step / 12);
+      ctx.lineTo(x, y);
+    }
+  }
+  ctx.lineCap = "round";
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "rgba(255, 255, 255, .42)";
+  ctx.stroke();
+  ctx.lineWidth = 1.35;
+  ctx.strokeStyle = color + "95";
+  ctx.stroke();
+
+  if (moving && nodeState(point.node) === "active") {
+    const travel = (time - point.bornAt) % 1700 / 1700;
+    const { x, y } = branchPoint(from, to, Math.min(travel, reach));
+    ctx.beginPath();
+    ctx.arc(x, y, 2.75, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
   }
 }
 
-function paintLink({ from, to }, time, moving) {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const control = { x: from.x + dx * .55 - dy * .16, y: from.y + dy * .55 + dx * .16 };
-  const tone = colors[nodeState(to.node)];
-  ctx.beginPath();
-  ctx.moveTo(from.x, from.y);
-  ctx.quadraticCurveTo(control.x, control.y, to.x, to.y);
-  ctx.strokeStyle = tone + "40";
-  ctx.lineWidth = 6;
-  ctx.stroke();
-  ctx.strokeStyle = tone + "ba";
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-  if (!moving || nodeState(to.node) !== "active") return;
-
-  const t = (time / 1900 + to.level * .15) % 1;
-  const w = 1 - t;
-  const x = w * w * from.x + 2 * w * t * control.x + t * t * to.x;
-  const y = w * w * from.y + 2 * w * t * control.y + t * t * to.y;
-  circle(x, y, 6, colors.active + "38");
-  circle(x, y, 2.6, colors.active);
-}
-
-function paintNode(point, time, moving) {
-  const isRoot = point.level === 0;
-  const status = nodeState(point.node);
-  const color = isRoot ? colors.core : colors[status];
-  const radius = isRoot ? 13 : 6;
-  const pulse = moving && status === "active" ? (Math.sin(time / 360) + 1) * 3 : 0;
-  circle(point.x, point.y, radius + 10 + pulse, color + "20");
-  circle(point.x, point.y, radius + 4, color + "68", 1);
-  circle(point.x, point.y, radius, color);
-  circle(point.x, point.y, isRoot ? 5 : 2, "#20322d");
-}
-
 function render(time) {
   frame = null;
   const { width, height } = size;
-  if (!ctx || !width || !height) return;
+  if (!width || !height) return;
   const moving = state.mode === "live" && !reducedMotion.matches && !document.hidden;
-  ctx.clearRect(0, 0, width, height);
-  backdrop(width, height);
-  for (const link of state.links) paintLink(link, time, moving);
-  for (const point of state.points) paintNode(point, time, moving);
-  if (moving) frame = requestAnimationFrame(render);
+  if (ctx) ctx.clearRect(0, 0, width, height);
+  let motionPending = false;
+  for (const point of state.points.values()) {
+    const travel = moving ? progress(time - point.movedAt, 560) : 1;
+    const visible = moving ? progress(time - point.bornAt - 110, 310) : 1;
+    const offset = eased(travel);
+    point.x = point.fromX + (point.targetX - point.fromX) * offset;
+    point.y = point.fromY + (point.targetY - point.fromY) * offset;
+    point.label.style.left = point.x + "px";
+    point.label.style.top = point.y + "px";
+    point.label.style.opacity = String(visible);
+    motionPending ||= travel < 1 || visible < 1 || Boolean(point.parent && nodeState(point.node) === "active");
+  }
+  if (ctx) for (const point of state.points.values()) paintBranch(point, time, moving);
+  if (moving && motionPending) frame = requestAnimationFrame(render);
 }
 
 function redraw() {
@@ -290,30 +313,52 @@ function fitPlot() {
 }
 
 function showRun(run, mode, published) {
+  const nodes = (Array.isArray(run.nodes) ? run.nodes : []).filter((node) => node && typeof node.id === "string");
+  const previousNodes = state.nodes;
+  const sameRun = state.run?.id === run.id;
+  const topologyChanged = nodes.length !== previousNodes.length || nodes.some((node, index) => {
+    const previous = previousNodes[index];
+    return node.id !== previous?.id || node.parentId !== previous?.parentId ||
+      node.title !== previous?.title || node.status !== previous?.status;
+  });
+  if (!sameRun) {
+    state.points.clear();
+    ui.labels.replaceChildren();
+  }
   state.run = run;
   state.mode = mode;
-  state.nodes = (Array.isArray(run.nodes) ? run.nodes : []).filter((node) => node && typeof node.id === "string");
+  state.nodes = nodes;
+
   const events = Array.isArray(run.events) ? run.events.filter(Boolean) : [];
   const live = mode === "live";
   const started = events.filter((event) => event.type === "tool.started").length;
   const finished = events.filter((event) => event.type === "tool.finished").length;
-  ui["graph-counts"].hidden = false;
-  ui["agent-count"].textContent = String(state.nodes.length);
-  ui["tool-count"].textContent = String(Math.max(started, finished));
-  ui["graph-event"].textContent = latestEvent(events, state.nodes) || (live ? "Waiting for the first agent event" : "Stored agent assignments");
+  const tools = Math.max(started, finished);
+  ui["graph-counts"].hidden = !nodes.length;
+  ui["agent-count"].textContent = String(nodes.length);
+  ui["agent-unit"].textContent = nodes.length === 1 ? "agent" : "agents";
+  ui["tool-count"].textContent = String(tools);
+  ui["tool-unit"].textContent = tools === 1 ? "tool call" : "tool calls";
+  ui["graph-event"].textContent = latestEvent(events, nodes)
+    || (live ? "Waiting for the first agent event" : "Stored agent assignments");
   ui["graph-event"].title = ui["graph-event"].textContent;
-  ui["empty-graph"].hidden = state.nodes.length > 0;
+  ui["graph-goal"].textContent = text(run.goal);
+  ui["graph-goal"].hidden = !run.goal;
+  ui["empty-graph"].hidden = nodes.length > 0;
   ui["empty-copy"].textContent = live ? "Waiting for agents" : "No saved agents";
-  setGraphStatus(mode, live ? "Live run" : "Recorded run");
+  setGraphStatus(errorStates.has(run.status) ? "error" : mode,
+    errorStates.has(run.status) ? "Run stopped" : live ? "Live run" : "Recorded run");
   renderStages(run, events, mode, published);
 
-  const nodesById = new Map(state.nodes.map((node) => [node.id, node]));
-  ui["accessible-graph"].replaceChildren(...state.nodes.map((node) => {
-    const item = document.createElement("li");
-    item.textContent = formatNode(node, nodesById.get(node.parentId));
-    return item;
-  }));
-  layout();
+  if (topologyChanged || !sameRun) {
+    const nodesById = new Map(nodes.map((node) => [node.id, node]));
+    ui["accessible-graph"].replaceChildren(...nodes.map((node) => {
+      const item = document.createElement("li");
+      item.textContent = formatNode(node, nodesById.get(node.parentId));
+      return item;
+    }));
+    layout();
+  }
   redraw();
 }
 
@@ -322,9 +367,10 @@ function showEmpty(error = false) {
   state.mode = "idle";
   state.nodes = [];
   ui["graph-counts"].hidden = true;
+  ui["graph-goal"].hidden = true;
   ui["accessible-graph"].replaceChildren();
   ui["empty-graph"].hidden = false;
-  ui["empty-copy"].textContent = error ? "Could not load the agent graph" : "No run available";
+  ui["empty-copy"].textContent = error ? "Could not load the agent tree" : "No run available";
   ui["graph-event"].textContent = error ? "Trying again automatically" : "Waiting for a run to follow";
   ui["graph-event"].removeAttribute("title");
   setGraphStatus(error ? "error" : "idle", error ? "Connection unavailable" : "Idle");
@@ -334,6 +380,60 @@ function showEmpty(error = false) {
   redraw();
 }
 
+function showSnapshot({ current, review }) {
+  const displayed = current || review;
+  if (!displayed) return showEmpty();
+  const mode = displayed === current && liveStates.has(displayed.status) ? "live" : "recorded";
+  showRun(displayed, mode, review?.id === displayed.id);
+}
+
+function showActivity({ runId, event }) {
+  const { run } = state;
+  if (!run || run.id !== runId || !event || event.sequence <= (run.events?.at(-1)?.sequence || 0)) return;
+  const node = event.data?.node;
+  let nodes = state.nodes;
+  if (node?.id) {
+    const existing = nodes.some((previous) => previous.id === node.id);
+    nodes = existing ? nodes.map((previous) => previous.id === node.id ? node : previous) : [...nodes, node];
+  }
+  const status = event.type === "run.finished" ? event.data.status : run.status;
+  showRun({ ...run, status, nodes, events: [...(run.events || []), event] },
+    liveStates.has(status) ? "live" : "recorded", false);
+}
+
+function closeStream() {
+  stream?.close();
+  stream = null;
+}
+
+function connectStream() {
+  if (stream || !("EventSource" in window)) return;
+  stream = new EventSource("/api/studio/events");
+  const update = (show, message) => {
+    try {
+      show(JSON.parse(message.data));
+    } catch {
+      // The next snapshot repairs partial or malformed activity.
+    }
+  };
+  stream.addEventListener("snapshot", (message) => {
+    update(showSnapshot, message);
+    if (state.mode !== "live") {
+      closeStream();
+      scheduleRefresh();
+    }
+  });
+  stream.addEventListener("activity", (message) => update(showActivity, message));
+  stream.addEventListener("error", scheduleRefresh);
+}
+
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  if (!document.hidden) {
+    refreshTimer = window.setTimeout(refresh, state.mode === "live" ? 3000 : 15000);
+  }
+}
+
 async function refresh() {
   if (fetching || document.hidden) return;
   clearTimeout(refreshTimer);
@@ -341,28 +441,19 @@ async function refresh() {
   try {
     const response = await fetch("/api/studio", { cache: "no-store", signal: AbortSignal.timeout(4500) });
     if (!response.ok) throw new Error("Graph request failed");
-    const { current, review } = await response.json();
-    const displayed = current || review;
-    if (displayed) {
-      const mode = displayed === current && liveStates.has(displayed.status) ? "live" : "recorded";
-      showRun(displayed, mode, review?.id === displayed.id);
-    } else {
-      showEmpty();
-    }
+    const snapshot = await response.json();
+    if (stream?.readyState !== 1) showSnapshot(snapshot);
+    if (state.mode === "live" && !document.hidden) connectStream();
   } catch {
     if (state.run) {
-      state.mode = "recorded";
       setGraphStatus("error", "Updates paused");
       ui["workflow-source"].textContent = "Updates paused";
-      redraw();
     } else {
       showEmpty(true);
     }
   } finally {
     fetching = false;
-    if (!document.hidden) {
-      refreshTimer = window.setTimeout(refresh, state.mode === "live" ? 2500 : 15000);
-    }
+    if (stream?.readyState !== 1) scheduleRefresh();
   }
 }
 
@@ -375,8 +466,12 @@ if ("ResizeObserver" in window) {
 reducedMotion.addEventListener("change", redraw);
 document.addEventListener("visibilitychange", () => {
   redraw();
-  if (document.hidden) clearTimeout(refreshTimer);
-  else refresh();
+  if (document.hidden) {
+    closeStream();
+    clearTimeout(refreshTimer);
+  } else {
+    refresh();
+  }
 });
 fitPlot();
 refresh();

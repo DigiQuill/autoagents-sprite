@@ -3,12 +3,28 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { createStudioFeed, studioEvent, studioRun } from '../src/studio.mjs';
+import { createStudioSessions, studioCookie } from '../src/studio-session.mjs';
 
 const repository = 'superfly/sprites-js';
 const runId = '4e8e6ded-9746-4256-87a8-d553c4c26147';
 const master = '84b244ac-e4cb-4cb0-9937-7e068b8c1aff';
 const specialist = '8d129a4f-7ea4-42c7-84cf-f36cf06b6b41';
 const time = '2026-11-29T08:36:52.000Z';
+
+test('private Studio cookies are scoped to their issued session and revoked when the access code changes', () => {
+  const sessions = createStudioSessions('original-demo-access-code', 'operator-signing-key');
+  assert.equal(sessions.available, true);
+  assert.equal(sessions.accepts('incorrect-demo-access-code'), false);
+  assert.equal(sessions.accepts('original-demo-access-code'), true);
+  const issued = sessions.issue();
+  const cookie = issued.cookie.split(';')[0];
+  assert.match(issued.cookie, /HttpOnly; Secure; SameSite=Strict/);
+  assert.equal(sessions.read(cookie), issued.id);
+  assert.equal(sessions.read(cookie.replace(issued.id, master)), null);
+  assert.equal(sessions.read(studioCookie + '=invalid'), null);
+  const rotated = createStudioSessions('replacement-demo-access-code', 'operator-signing-key');
+  assert.equal(rotated.read(cookie), null);
+});
 
 test('live projections preserve decisions and evidence without carrying private run fields', () => {
   const privateText = 'private prompt and connector token';
@@ -72,4 +88,35 @@ test('SSE snapshots and resumed activity preserve journal order', { timeout: 500
   assert.match(frames[2], new RegExp('^id: ' + runId + ':2\nevent: activity'));
   assert.match(frames[3], new RegExp('^id: ' + runId + ':3\nevent: activity'));
   assert.match(frames[3], /"durationMs":712/);
+});
+
+test('a private run sends activity only to that run’s stream', { timeout: 5000 }, async (t) => {
+  const feed = createStudioFeed((run) => ({ current: run, review: null }));
+  const server = createServer((req, res) => {
+    const privateRun = req.url === '/private';
+    return feed.open(req, res, {}, privateRun ? { id: runId, status: 'running', events: [] } : null);
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const getReader = async (path) => {
+    const res = await fetch('http://127.0.0.1:' + server.address().port + path,
+      { signal: AbortSignal.timeout(4000) });
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    return { reader, text: '' };
+  };
+  async function readThrough(stream, marker) {
+    while (!stream.text.includes(marker)) {
+      const { done, value } = await stream.reader.read();
+      assert.equal(done, false);
+      stream.text += value;
+    }
+  }
+  const [publicStream, privateStream] = await Promise.all([getReader('/'), getReader('/private')]);
+  await Promise.all([readThrough(publicStream, 'event: snapshot'), readThrough(privateStream, 'event: snapshot')]);
+  feed.activity(runId, { sequence: 1, marker: 'private-stream-event' }, true);
+  feed.activity(master, { sequence: 1, marker: 'public-stream-event' });
+  await Promise.all([readThrough(publicStream, 'public-stream-event'), readThrough(privateStream, 'private-stream-event')]);
+  assert.doesNotMatch(publicStream.text, /private-stream-event/);
+  assert.doesNotMatch(privateStream.text, /public-stream-event/);
+  await Promise.all([publicStream.reader.cancel(), privateStream.reader.cancel()]);
 });

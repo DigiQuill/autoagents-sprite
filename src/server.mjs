@@ -7,6 +7,7 @@ import { runAgent } from './engine.mjs';
 import { createProvider } from './provider.mjs';
 import { holdSprite } from './sprite.mjs';
 import { createStudioFeed, studioEvent, studioRun } from './studio.mjs';
+import { createStudioSessions } from './studio-session.mjs';
 import { createTools } from './tools.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
@@ -19,6 +20,9 @@ if (typeof operatorToken !== 'string' || operatorToken.length < 24) {
 }
 const hash = (value) => createHash('sha256').update(value).digest();
 const operatorDigest = hash('Bearer ' + operatorToken);
+const studioSessions = createStudioSessions(process.env.STUDIO_COMPOSER_CODE, operatorToken);
+const studioOrigins = new Set(['https://axisagent.cc', 'https://mcp-autoagents-hacksgiving-b4yjd.sprites.app',
+  'http://localhost:' + port, 'http://127.0.0.1:' + port]);
 const limits = {
   maxDepth: Number(process.env.MAX_DEPTH || 3),
   minCompletedDepth: Number(process.env.MIN_COMPLETED_DEPTH || 0),
@@ -60,7 +64,8 @@ function journal(row) {
   return row ? JSON.parse(row.payload) : null;
 }
 
-function studioSnapshot() {
+function studioSnapshot(run = null) {
+  if (run) return { current: studioRun(run, publicRepository, true), review: null };
   const active = studioRun(journal(getStudioRun.get()), publicRepository);
   const reviewed = journal(getReview.get());
   const recorded = reviewed && journal(findRun.get(reviewed.id));
@@ -83,7 +88,10 @@ function appendEvent(run, event) {
   const activity = { ...event, time: event.time ?? event.at ?? now(), sequence: run.events.length + 1 };
   run.events.push(activity);
   persist(run);
-  if (run.studioVisible) studio.activity(run.id, studioEvent(activity, activity.sequence, publicRepository));
+  if (run.studioVisible || run.studioSession) {
+    const privateRun = Boolean(run.studioSession);
+    studio.activity(run.id, studioEvent(activity, activity.sequence, publicRepository, privateRun), privateRun);
+  }
 }
 for (const row of pending) {
   const run = JSON.parse(row.payload);
@@ -103,6 +111,8 @@ const staticFiles = new Map(await Promise.all([
   ['/studio', 'studio.html', 'text/html; charset=utf-8'],
   ['/studio.js', 'studio.js', 'text/javascript; charset=utf-8'],
   ['/studio.css', 'studio.css', 'text/css; charset=utf-8'],
+  ['/studio-motion.css', 'studio-motion.css', 'text/css; charset=utf-8'],
+  ['/composer.js', 'composer.js', 'text/javascript; charset=utf-8'],
   ['/review', 'index.html', 'text/html; charset=utf-8'],
   ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
   ['/styles.css', 'styles.css', 'text/css; charset=utf-8'],
@@ -118,17 +128,32 @@ staticFiles.set('/vendor/motion.js', {
 });
 
 let running = false;
+function startRun(goal, attributes = {}) {
+  const run = { id: randomUUID(), goal, status: 'running', startedAt: now(),
+    provider: provider.name, finishedAt: null, result: null, nodes: [], events: [], ...attributes };
+  appendEvent(run, { type: 'run.started', data: { status: 'running' } });
+  running = true;
+  if (run.studioVisible) studio.refresh();
+  void execute(run).catch((error) => { running = false; console.error(error.message); });
+  return run;
+}
+
 async function execute(run) {
   const controller = new AbortController();
   let releaseHold = async () => {};
   try {
     releaseHold = await holdSprite(run.id);
-    const tools = createTools(workspace(run.id));
+    const toolEnv = run.studioSession ? {
+      GITHUB_GATEWAY_URL: process.env.GITHUB_REPOSITORY === publicRepository ? process.env.GITHUB_GATEWAY_URL : undefined,
+      GITHUB_REPOSITORY: publicRepository,
+      GITHUB_REF: process.env.GITHUB_REF,
+    } : process.env;
+    const tools = createTools(workspace(run.id), toolEnv);
     const result = await runAgent({
       goal: run.goal,
       complete: provider.complete,
       tools: run.deliverable ? { github_read: tools.github_read } : tools,
-      limits,
+      limits: run.studioSession ? { ...limits, minCompletedDepth: 0 } : limits,
       signal: controller.signal,
       onEvent(event) {
         const node = event.data?.node;
@@ -172,6 +197,7 @@ async function execute(run) {
       run.result = { summary: 'Saved and verified ' + name + ' against ' + requiredText.length +
         ' content checks. The file uses the selected GitHub source sections and records the source revision.' };
     }
+    if (run.studioSession) run.artifacts = await getArtifacts(run.id);
     run.status = 'completed';
   } catch (error) {
     run.status = 'failed';
@@ -180,6 +206,7 @@ async function execute(run) {
     run.finishedAt = now();
     appendEvent(run, { type: 'run.finished', data: { status: run.status } });
     if (run.studioVisible) studio.refresh();
+    if (run.studioSession) studio.refresh(run);
     await releaseHold();
     running = false;
   }
@@ -191,8 +218,8 @@ const headers = {
   'referrer-policy': 'no-referrer',
   'content-security-policy': "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
 };
-function json(res, status, data) {
-  res.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8' });
+function json(res, status, data, extraHeaders = {}) {
+  res.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8', ...extraHeaders });
   res.end(JSON.stringify(data));
 }
 async function readJson(req) {
@@ -251,7 +278,8 @@ async function getArtifacts(id) {
 
 async function serve(req, res, allowOperator) {
   try {
-    const path = new URL(req.url, 'http://localhost').pathname;
+    const url = new URL(req.url, 'http://localhost');
+    const path = url.pathname;
     const method = req.method;
     if (method === 'GET' || method === 'HEAD') {
       const file = staticFiles.get(path);
@@ -261,12 +289,51 @@ async function serve(req, res, allowOperator) {
         return res.end(method === 'HEAD' ? undefined : file.body);
       }
       if (path === '/health') return json(res, 200, { status: 'ok' });
-      if (path === '/api/studio') return json(res, 200, studioSnapshot());
-      if (path === '/api/studio/events' && method === 'GET') return studio.open(req, res, headers);
+      if (path === '/api/studio/composer') {
+        return json(res, 200, { available: studioSessions.available, authorized: Boolean(studioSessions.read(req.headers.cookie)) });
+      }
+      if (path === '/api/studio' || (path === '/api/studio/events' && method === 'GET')) {
+        let run = null;
+        if (url.searchParams.has('run')) {
+          const session = studioSessions.read(req.headers.cookie);
+          run = session && journal(findRun.get(url.searchParams.get('run')));
+          if (!run || run.studioSession !== session) return json(res, 404, { error: 'Run not found.' });
+        }
+        if (path === '/api/studio') return json(res, 200, studioSnapshot(run));
+        return studio.open(req, res, headers, run);
+      }
       if (path === '/api/review') {
         const saved = getReview.get();
         return json(res, 200, { run: saved ? JSON.parse(saved.payload) : null });
       }
+    }
+    if (path === '/api/studio/compose' && method === 'POST') {
+      if (!studioSessions.available) return json(res, 404, { error: 'The composer is not enabled.' });
+      if (req.headers.origin && !studioOrigins.has(req.headers.origin)) {
+        return json(res, 403, { error: 'Open Studio directly to start a run.' });
+      }
+      if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
+        return json(res, 415, { error: 'Send the goal as JSON.' });
+      }
+      let body;
+      try {
+        body = await readJson(req);
+      } catch {
+        return json(res, 400, { error: 'Expected a JSON body up to 12 KiB.' });
+      }
+      const goal = body?.goal;
+      if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) {
+        return json(res, 400, { error: 'Provide a goal up to 8,000 characters.' });
+      }
+      const existing = studioSessions.read(req.headers.cookie);
+      if (!existing && !studioSessions.accepts(body.accessCode)) {
+        return json(res, 401, { error: 'Enter a valid Studio access code.' });
+      }
+      if (running) return json(res, 409, { error: 'A run is already active. Try again when it finishes.' });
+      const session = existing ? { id: existing } : studioSessions.issue();
+      const run = startRun(goal.trim(), { studioSession: session.id });
+      return json(res, 202, { id: run.id, status: run.status },
+        session.cookie ? { 'set-cookie': session.cookie } : {});
     }
     if (!allowOperator || !path.startsWith('/api/runs')) return json(res, 404, { error: 'Route not found.' });
     if (!timingSafeEqual(hash(req.headers.authorization || ''), operatorDigest)) {
@@ -292,16 +359,11 @@ async function serve(req, res, allowOperator) {
         return json(res, 400, { error: 'Live sharing is limited to the enabled public SDK example.' });
       }
       if (running) return json(res, 409, { error: 'A run is already active.' });
-      running = true;
-      const run = { id: randomUUID(), goal: goal.trim(), status: 'running', startedAt: now(),
-        provider: provider.name, finishedAt: null, result: null, nodes: [], events: [],
+      const run = startRun(goal.trim(), {
         ...(studioVisible && { studioVisible: true }),
         ...(deliverable && { deliverable: { name: deliverable.name, path: deliverable.path,
-          headings: deliverable.headings, requiredText: deliverable.requiredText } }) };
-      persist(run);
-      if (studioVisible) studio.refresh();
-      appendEvent(run, { type: 'run.started', data: { status: 'running' } });
-      void execute(run).catch((error) => { running = false; console.error(error.message); });
+          headings: deliverable.headings, requiredText: deliverable.requiredText } }),
+      });
       return json(res, 202, { id: run.id, status: run.status });
     }
 
@@ -314,7 +376,8 @@ async function serve(req, res, allowOperator) {
     }
     if (method === 'POST' && match[2]) {
       if (run.status !== 'completed') return json(res, 409, { error: 'Publish a completed run.' });
-      const review = { ...run, events: run.events.map(reviewEvent), artifacts: await getArtifacts(run.id) };
+      const { studioSession: _session, ...record } = run;
+      const review = { ...record, events: run.events.map(reviewEvent), artifacts: await getArtifacts(run.id) };
       saveReview.run(JSON.stringify(review));
       studio.refresh();
       return json(res, 200, { id: run.id, review: '/review' });

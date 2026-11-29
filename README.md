@@ -78,7 +78,7 @@ npm run operator -- publish RUN_ID
 
 The [homepage](https://axisagent.cc/) shows the run at a glance. [Studio](https://axisagent.cc/studio) streams activity when the SDK example runs and plays back its journal afterward. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. All three pages and the event stream are served by the same Sprite. The browser handles animation locally.
 
-Cloudflare routes `axisagent.cc` to the Sprite’s public HTTPS service. The Worker forwards the read-only site and streams events as the Sprite sends them. `www.axisagent.cc` redirects to the same path on the apex. Deploy changes to this edge routing from `deploy/cloudflare` with the Cloudflare CLI.
+Cloudflare routes `axisagent.cc` to the Sprite’s HTTPS service. The Worker forwards pages and event streams and has a dedicated route for the Studio composer. `www.axisagent.cc` redirects to the same path on the apex. Deploy changes to this edge routing from `deploy/cloudflare` with the Cloudflare CLI.
 
 ```sh
 cd deploy/cloudflare
@@ -95,5 +95,9 @@ npm run operator -- start examples/sdk-brief.txt examples/sdk-deliverable.json -
 ```
 
 Live sharing accepts this exact public brief and deliverable. The event stream includes lifecycle status and allowed tool receipts. Completed artifacts become visible after owner publication.
+
+### Private Studio composer
+
+Set a separate, randomly generated `STUDIO_COMPOSER_CODE` of at least 20 characters in the Sprite’s private environment to enable the composer. Enter the code when starting your first free-form run. Studio keeps that run and its journal in the initiating browser’s session and displays its artifacts there. The model can use the configured public GitHub repository and the run’s own file tools. This entry point permits a single active run on the Sprite and keeps its output out of the shared review feed.
 
 See the [animation library review](docs/motion-review.md) for the choices behind the interface. `npm test` covers delegation, concurrency, tools, cancellation, and the public activity stream. The preflight script checks real provider and connector access from the target environment.

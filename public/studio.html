@@ -3,20 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="description" content="Follow an AutoAgents execution from delegation to verified output.">
-  <title>Live Studio · AutoAgents</title>
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f4f7fd">
+  <meta name="description" content="Give Axis Agent a task and follow each branch of the work in Studio.">
+  <title>Studio · Axis Agent</title>
   <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/studio-motion.css">
   <script src="/studio.js" type="module"></script>
+  <script src="/composer.js" type="module"></script>
 </head>
 <body>
   <a class="skip-link" href="#studio">Skip to workspace</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/" aria-label="AutoAgents home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>AutoAgents</span></a>
+      <a class="brand" href="/" aria-label="Axis Agent home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Axis Agent</span></a>
       <nav aria-label="Main navigation">
+        <a href="/">Home</a>
         <a aria-current="page" href="/studio">Studio</a>
-        <a href="/review">Run review <span aria-hidden="true">↗</span></a>
+        <a href="/review">Run review</a>
       </nav>
       <div class="connection"><i id="connection-dot" data-state="connecting" aria-hidden="true"></i><span id="connection" role="status">Connecting</span></div>
     </div>
@@ -25,20 +29,49 @@
   <main id="studio" class="studio">
     <div class="intro">
       <div class="intro-copy">
-        <h1>Live Studio</h1>
-        <p id="goal">Watch the agent tree form as a run unfolds.</p>
+        <h1>Studio</h1>
+        <p>Give the team a goal and follow the work as it branches.</p>
       </div>
-      <div class="run-meta">
-        <span class="state" id="run-status" data-tone="waiting">Waiting</span>
-        <span id="provider" class="provider" hidden></span>
-      </div>
+      <form class="composer" id="composer" aria-label="Start a run">
+        <div class="composer-draft">
+          <label for="composer-goal">What would you like to work on?</label>
+          <textarea id="composer-goal" name="goal" placeholder="Describe the task and what you want back…" maxlength="8000" rows="2" required></textarea>
+        </div>
+        <div class="composer-examples" aria-label="Example prompts">
+          <button type="button" data-draft="Read the Fly Sprites JavaScript SDK documentation. Delegate research on setup and checkpointing, then write a quick-start guide with source links.">Research an SDK</button>
+          <button type="button" data-draft="Plan a small-team workshop on documenting software decisions. Delegate the agenda and exercises, then combine them into a practical workshop plan.">Plan a workshop</button>
+          <button type="button" data-draft="Compare three approaches for keeping a small open-source project's documentation current. Return a concise recommendation and checklist.">Compare approaches</button>
+        </div>
+        <div class="composer-actions">
+          <div class="composer-access" id="composer-access" hidden>
+            <label for="composer-code">Studio access code</label>
+            <input type="password" id="composer-code" name="accessCode" maxlength="256" autocomplete="off">
+          </div>
+          <button class="composer-submit" id="composer-submit" type="submit" disabled>Start run <span aria-hidden="true">↗</span></button>
+        </div>
+        <div class="composer-feedback">
+          <p id="composer-status" role="status" hidden></p>
+          <button id="composer-retry" class="text-button" type="button" hidden>Check again</button>
+        </div>
+      </form>
     </div>
 
-    <section class="metrics" aria-label="Run metrics">
-      <div><span>Agents</span><strong id="agent-count">0</strong></div>
-      <div><span>Active</span><strong class="lime" id="active-count">0</strong></div>
-      <div><span>Events</span><strong id="event-count">0</strong></div>
-      <div><span>Elapsed</span><strong id="elapsed">—</strong></div>
+    <section class="run-overview" aria-label="Run overview">
+      <div class="run-description">
+        <h2>Current run</h2>
+        <p id="goal">Waiting for run data.</p>
+        <div class="run-meta">
+          <span class="state" id="run-status" data-tone="waiting">Waiting</span>
+          <span id="provider" class="provider" hidden></span>
+          <button id="composer-public" class="text-button" type="button" hidden>View public run</button>
+        </div>
+      </div>
+      <div class="metrics" aria-label="Run metrics">
+        <div><span>Agents</span><strong id="agent-count">0</strong></div>
+        <div><span>Active</span><strong id="active-count">0</strong></div>
+        <div><span>Events</span><strong id="event-count">0</strong></div>
+        <div><span>Elapsed</span><strong id="elapsed">—</strong></div>
+      </div>
     </section>
 
     <div class="workbench">

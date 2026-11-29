@@ -323,13 +323,13 @@ function showNotice(heading, message, retry = true) {
 }
 
 async function loadReview() {
-  showNotice("Loading run review", "Checking for a published AutoAgents run.", false);
+  showNotice("Loading run review", "Checking for a published Axis Agent run.", false);
   try {
     const response = await fetch("/api/review", { cache: "no-store" });
     if (!response.ok) throw new Error("Unable to load run");
     const { run } = await response.json();
     if (!run) {
-      showNotice("No run published yet", "An AutoAgents run will appear here when it is ready for review.");
+      showNotice("No run published yet", "A completed run will appear here when it is published.");
       return;
     }
     showRun(run);
