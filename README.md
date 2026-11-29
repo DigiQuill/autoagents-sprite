@@ -76,7 +76,15 @@ npm run operator -- inspect RUN_ID --wait
 npm run operator -- publish RUN_ID
 ```
 
-The [homepage](https://mcp-autoagents-hacksgiving-b4yjd.sprites.app/) shows the run at a glance. [Studio](https://mcp-autoagents-hacksgiving-b4yjd.sprites.app/studio) streams activity when the SDK example runs and plays back its journal afterward. [Run review](https://mcp-autoagents-hacksgiving-b4yjd.sprites.app/review) shows the approved tree, tool receipts, and downloadable artifacts. All three pages and the event stream are served by the same Sprite. The browser handles animation locally.
+The [homepage](https://axisagent.cc/) shows the run at a glance. [Studio](https://axisagent.cc/studio) streams activity when the SDK example runs and plays back its journal afterward. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. All three pages and the event stream are served by the same Sprite. The browser handles animation locally.
+
+Cloudflare routes `axisagent.cc` to the Sprite’s public HTTPS service. The Worker forwards the read-only site and streams events as the Sprite sends them. `www.axisagent.cc` redirects to the same path on the apex. Deploy changes to this edge routing from `deploy/cloudflare` with the Cloudflare CLI.
+
+```sh
+cd deploy/cloudflare
+node prepare.mjs
+cf deploy --prebuilt --zone axisagent.cc
+```
 
 To request a deterministic Markdown deliverable after the agents finish gathering sources, pass a JSON file as the second argument to `start`. Specify `name`, a repository-relative Markdown `path`, exact second-level `headings`, and the literal `requiredText` strings to check. The engine reads through the GitHub connector, then the runtime assembles and checks the file and records each tool receipt.
 
