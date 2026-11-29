@@ -104,6 +104,33 @@ test('denies excess delegation and unknown tools without calling them', async ()
   assert.equal(settled.result.summary, 'Handled the constraints directly');
 });
 
+test('withholds completion of a requested file until save and verification receipts match', async () => {
+  const fileName = 'handoff-checklist.md';
+  const sha256 = 'a'.repeat(64);
+  const decisions = [
+    finished('I saved and verified it'),
+    { action: 'tool', name: 'save_artifact', input: { name: fileName } },
+    finished('I verified it'),
+    { action: 'tool', name: 'verify_artifact', input: { name: fileName, requiredText: ['Owner'] } },
+    finished('The tool verified it'),
+  ];
+  const result = await runAgent({
+    goal: 'Write the checklist',
+    requestedFile: { name: fileName, verify: true },
+    complete({ messages }) {
+      if (decisions.length === 4) assert.match(messages.at(-1).content, /No successful save receipt/);
+      if (decisions.length === 2) assert.match(messages.at(-1).content, /no successful verification receipt/);
+      return decisions.shift();
+    },
+    tools: {
+      save_artifact: { run: () => ({ name: fileName, sha256 }) },
+      verify_artifact: { run: () => ({ name: fileName, sha256, passed: true }) },
+    },
+  });
+  assert.equal(result.result.summary, 'The tool verified it');
+  assert.equal(decisions.length, 0);
+});
+
 test('propagates cancellation and records a terminal coordinator state', async () => {
   const controller = new AbortController();
   const events = [];

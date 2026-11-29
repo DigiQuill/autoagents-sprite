@@ -138,6 +138,12 @@ function startRun(goal, attributes = {}) {
   return run;
 }
 
+function requestedOutput(goal) {
+  const name = goal.match(/\b(?:save|export|write)\b[^.!?\n]{0,150}?\b(?:as|to|named|called)\s+[`"']?([a-z0-9][a-z0-9._-]{0,61}\.(?:md|txt|json))\b/i)?.[1];
+  if (!name) return undefined;
+  return { name, verify: /\b(?:verify|check|confirm)\b[^.!?\n]{0,150}\b(?:file|artifact|contains?|includes?)\b/i.test(goal) };
+}
+
 async function execute(run) {
   const controller = new AbortController();
   let releaseHold = async () => {};
@@ -154,6 +160,7 @@ async function execute(run) {
       complete: provider.complete,
       tools: run.deliverable ? { github_read: tools.github_read } : tools,
       limits: run.studioSession ? { ...limits, minCompletedDepth: 0 } : limits,
+      requestedFile: run.studioSession ? requestedOutput(run.goal) : undefined,
       signal: controller.signal,
       onEvent(event) {
         const node = event.data?.node;
