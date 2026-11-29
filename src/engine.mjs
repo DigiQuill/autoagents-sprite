@@ -234,15 +234,19 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
     const callId = randomUUID();
     await emit('tool.started', node, { callId, name: action.name });
     let output;
+    const requestedAt = performance.now();
     try {
-      const value = await schedule(() => withAbort(runSignal, () =>
-        tool.run(action.input, { node: { ...node }, signal: runSignal })));
+      const value = await schedule(async () => {
+        runSignal.throwIfAborted();
+        await emit('tool.running', node, { callId, name: action.name });
+        return withAbort(runSignal, () => tool.run(action.input, { node: { ...node }, signal: runSignal }));
+      });
       output = { callId, name: action.name, status: 'completed', output: compactToolResult(value) };
     } catch (error) {
       runSignal.throwIfAborted();
       output = { callId, name: action.name, status: 'failed', error: errorText(error) };
     }
-    await emit('tool.finished', node, output);
+    await emit('tool.finished', node, { ...output, durationMs: Math.round(performance.now() - requestedAt) });
     feedback(messages, 'Tool response', output);
   }
 
@@ -256,13 +260,27 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
       await setState(node, 'running', { startedAt: new Date().toISOString() });
       for (let turn = 1; turn <= config.maxTurns; turn += 1) {
         const requireDelegation = completedDepth(node) < node.requiredDepth;
-        const raw = await schedule(() => withAbort(runSignal, () => complete({
-          messages: [...messages],
-          role: node.parentId ? 'specialist' : 'coordinator',
-          requiredAction: requireDelegation ? 'delegate' : undefined,
-          toolSchemas,
-          signal: runSignal,
-        })));
+        await emit('model.queued', node, { turn });
+        const raw = await schedule(async () => {
+          runSignal.throwIfAborted();
+          const startedAt = performance.now();
+          await emit('model.started', node, { turn });
+          let status = 'failed';
+          try {
+            const response = await withAbort(runSignal, () => complete({
+              messages: [...messages],
+              role: node.parentId ? 'specialist' : 'coordinator',
+              requiredAction: requireDelegation ? 'delegate' : undefined,
+              toolSchemas,
+              signal: runSignal,
+            }));
+            status = 'completed';
+            return response;
+          } finally {
+            await emit('model.finished', node, { turn, status: runSignal.aborted ? 'canceled' : status,
+              durationMs: Math.round(performance.now() - startedAt) });
+          }
+        });
         let decision;
         try {
           decision = asDecision(raw, config.maxChildren);

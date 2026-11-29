@@ -5,6 +5,7 @@ const ui = Object.fromEntries(
 const successes = new Set(["complete", "completed", "done", "finished", "passed", "succeeded", "success", "verified"]);
 const failures = new Set(["blocked", "cancelled", "canceled", "error", "failed", "timed-out", "timed_out"]);
 const waiting = new Set(["pending", "queued", "waiting", "ready"]);
+const sourceHosts = new Set(["github.com", "api.github.com", "raw.githubusercontent.com"]);
 
 function element(tag, className, text) {
   const item = document.createElement(tag);
@@ -14,7 +15,7 @@ function element(tag, className, text) {
 }
 
 function title(value) {
-  const words = String(value || "").trim().replace(/[._-]+/g, " ");
+  const words = String(value || "").trim().replace(/[._-]+/g, " ").replace(/\bgithub\b/gi, "GitHub");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -63,6 +64,22 @@ function formatTime(value) {
   return new Intl.DateTimeFormat(undefined, {
     hour: "2-digit", minute: "2-digit", second: "2-digit",
   }).format(at);
+}
+
+function sourceLink(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.port || url.username || url.password || !sourceHosts.has(url.hostname)) {
+      return null;
+    }
+    url.search = "";
+    const link = element("a", "text-link", "Open source");
+    link.href = url.href;
+    return link;
+  } catch {
+    return null;
+  }
 }
 
 function renderResult(container, result) {
@@ -173,27 +190,70 @@ function evidenceDetail(event, nodesById) {
 
   const message = display(data.summary ?? data.message ?? data.error);
   if (message) details.append(element("p", "event-message", message));
-  const output = display(data.result ?? data.output ?? data.evidence ?? data.details);
+  const receipt = data.result ?? data.output ?? data.evidence ?? data.details;
+  const link = sourceLink(receipt?.sourceUrl ?? receipt?.url);
+  if (link) details.append(link);
+  const output = display(receipt);
   if (output) details.append(element("pre", "payload", output));
   if (!message && !output) details.append(element("p", "event-message muted", "The run recorded this event."));
   return details;
 }
 
 function renderEvidence(events, nodes) {
-  const matching = events.filter((event) => /tool|connector|verif|artifact|check/.test(String(event?.type ?? "").toLowerCase()));
-  ui["evidence-count"].textContent = String(matching.length);
-  if (!matching.length) {
-    ui.evidence.replaceChildren(element("p", "muted", "No tool or verification events were recorded."));
-    return;
-  }
+  const matching = events.filter((event) => /tool|connector|verif|artifact|check/i.test(event?.type ?? ""));
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
   const list = element("ol", "record-list");
+  const items = [];
   for (const event of matching) {
     const item = element("li");
     item.append(evidenceDetail(event, nodesById));
     list.append(item);
+    const data = event.data ?? {};
+    const label = [event.type, data.tool, data.name].join(" ");
+    const receipt = data.output ?? data.result;
+    items.push({
+      item,
+      connector: Boolean(receipt?.connector) || /connector|github|fly[._ -]?apps/i.test(label),
+      verification: /verif|check|artifact/i.test(label),
+    });
   }
-  ui.evidence.replaceChildren(list);
+  const empty = element("p", "muted");
+  ui.evidence.replaceChildren(list, empty);
+
+  const filters = [...ui["evidence-filters"].querySelectorAll("[data-filter]")];
+  const hasOptions = items.some((entry) => entry.connector || entry.verification);
+  ui["evidence-filters"].hidden = !hasOptions;
+  function show(filter) {
+    let visible = 0;
+    for (const entry of items) {
+      entry.item.hidden = filter !== "all" && !entry[filter];
+      if (!entry.item.hidden) visible++;
+    }
+    ui["evidence-count"].textContent = visible + (visible === 1 ? " event" : " events");
+    list.hidden = visible === 0;
+    empty.hidden = visible > 0;
+    empty.textContent = items.length ? "No events match this filter." : "No tool or verification events were recorded.";
+    for (const button of filters) {
+      button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
+    }
+  }
+  for (const button of filters) {
+    const filter = button.dataset.filter;
+    button.hidden = filter !== "all" && !items.some((entry) => entry[filter]);
+    button.onclick = () => show(filter);
+  }
+  show("all");
+}
+
+function downloadArtifact(file) {
+  const url = URL.createObjectURL(new Blob([file.content], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function renderArtifacts(artifacts) {
@@ -201,6 +261,7 @@ function renderArtifacts(artifacts) {
     typeof file?.name === "string" && file.name && typeof file.content === "string"
   )) : [];
   ui["artifact-panel"].hidden = files.length === 0;
+  ui["artifact-link"].hidden = files.length === 0;
   ui["artifact-list"].replaceChildren();
   if (!files.length) return;
 
@@ -209,7 +270,17 @@ function renderArtifacts(artifacts) {
   for (const file of files) {
     const item = element("li");
     const details = element("details");
-    details.append(element("summary", "filename", file.name));
+    details.open = files.length === 1;
+    const summary = element("summary");
+    const size = new TextEncoder().encode(file.content).byteLength;
+    const sizeLabel = size < 1024 ? size + " B" : (size / 1024).toFixed(1) + " KiB";
+    summary.append(element("span", "filename", file.name), element("span", "record-size", sizeLabel));
+    details.append(summary);
+    const download = element("button", "download", "Download");
+    download.type = "button";
+    download.setAttribute("aria-label", "Download " + file.name);
+    download.addEventListener("click", () => downloadArtifact(file));
+    details.append(download);
     details.append(file.content
       ? element("pre", "payload", file.content)
       : element("p", "event-message muted", "Empty file."));
@@ -224,7 +295,10 @@ function showRun(run) {
   const events = Array.isArray(run.events) ? run.events : [];
   const start = date(run.startedAt);
   const finish = date(run.finishedAt);
-  ui.goal.textContent = run.goal || "Agent run";
+  const goal = typeof run.goal === "string" ? run.goal.trim() : "";
+  ui["goal-panel"].hidden = !goal;
+  ui["goal-panel"].open = goal.length < 180;
+  ui.goal.textContent = goal;
   ui.status.replaceChildren(badge(run.status));
   ui.started.textContent = formatStarted(start);
   ui.duration.textContent = duration(start, finish);

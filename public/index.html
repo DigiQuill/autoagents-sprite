@@ -3,32 +3,44 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f7f7f2">
+    <meta name="theme-color" content="#14151a">
+    <meta name="description" content="Inspect a recorded AutoAgents run, from delegation to verified outputs.">
     <title>AutoAgents · Run Review</title>
     <link rel="stylesheet" href="/styles.css">
     <script type="module" src="/app.js"></script>
   </head>
   <body>
+    <a class="skip" href="#main">Skip to review</a>
     <header class="masthead">
       <div class="masthead-inner">
         <a class="wordmark" href="/" aria-label="AutoAgents home">
           <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
           <span>AutoAgents</span>
         </a>
-        <p>Hacksgiving 2026</p>
+        <nav class="site-nav" aria-label="Primary">
+          <a href="/studio">Studio</a>
+          <a href="/review" aria-current="page">Run review</a>
+        </nav>
       </div>
     </header>
-    <main class="shell">
+    <main id="main" class="shell" tabindex="-1">
       <section id="notice" class="notice" aria-live="polite">
         <h1 id="notice-title">Loading run review</h1>
         <p id="notice-description">Checking for a published AutoAgents run.</p>
-        <button id="retry" class="button" type="button" hidden>Check again</button>
+        <div class="notice-actions">
+          <button id="retry" class="button" type="button" hidden>Check again</button>
+          <a class="text-link" href="/studio">Open Studio <span aria-hidden="true">↗</span></a>
+        </div>
       </section>
       <article id="dashboard" hidden>
         <header class="run-header">
-          <div class="run-heading">
-            <p class="kicker">Run review</p>
-            <h1 id="goal"></h1>
+          <div>
+            <p class="kicker"><span aria-hidden="true"></span> Recorded run</p>
+            <h1>Run review</h1>
+            <details id="goal-panel" class="goal-panel">
+              <summary>Recorded goal</summary>
+              <p id="goal"></p>
+            </details>
           </div>
           <dl class="run-meta">
             <div><dt>Status</dt><dd id="status"></dd></div>
@@ -37,7 +49,20 @@
             <div id="provider-row" hidden><dt>Model</dt><dd id="provider"></dd></div>
           </dl>
         </header>
-        <div class="workspace">
+
+        <nav class="section-nav" aria-label="In this review">
+          <a href="#result-panel">Result</a>
+          <a href="#agents">Agents</a>
+          <a href="#evidence-panel">Evidence</a>
+          <a id="artifact-link" href="#artifact-panel" hidden>Artifacts</a>
+        </nav>
+
+        <section id="result-panel" class="panel result-panel" aria-labelledby="result-heading">
+          <div class="panel-header"><h2 id="result-heading">Final result</h2></div>
+          <div id="result" class="panel-content"></div>
+        </section>
+
+        <div id="agents" class="workspace">
           <section class="panel tree-panel" aria-labelledby="tree-heading">
             <div class="panel-header">
               <h2 id="tree-heading">Agent tree</h2>
@@ -53,26 +78,29 @@
             <div id="detail" class="panel-content" aria-live="polite"></div>
           </section>
         </div>
-        <div class="workspace report">
-          <section class="panel" aria-labelledby="result-heading">
-            <div class="panel-header"><h2 id="result-heading">Final result</h2></div>
-            <div id="result" class="panel-content"></div>
-          </section>
-          <section class="panel" aria-labelledby="evidence-heading">
+
+        <div class="workspace records">
+          <section id="evidence-panel" class="panel" aria-labelledby="evidence-heading">
             <div class="panel-header">
               <h2 id="evidence-heading">Tool and verification evidence</h2>
-              <span id="evidence-count" class="count"></span>
+              <span id="evidence-count" class="count" role="status"></span>
+            </div>
+            <div id="evidence-filters" class="filters" role="group" aria-label="Filter evidence" hidden>
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="connector" aria-pressed="false">Connectors</button>
+              <button type="button" data-filter="verification" aria-pressed="false">Verification</button>
             </div>
             <div id="evidence" class="panel-content"></div>
           </section>
+          <section id="artifact-panel" class="panel artifact-panel" aria-labelledby="artifact-heading" hidden>
+            <div class="panel-header">
+              <h2 id="artifact-heading">Saved artifacts</h2>
+              <span id="artifact-count" class="count"></span>
+            </div>
+            <div id="artifact-list" class="panel-content"></div>
+          </section>
         </div>
-        <section id="artifact-panel" class="panel artifact-panel" aria-labelledby="artifact-heading" hidden>
-          <div class="panel-header">
-            <h2 id="artifact-heading">Files saved by agents</h2>
-            <span id="artifact-count" class="count"></span>
-          </div>
-          <div id="artifact-list" class="panel-content"></div>
-        </section>
+
         <footer class="run-footer">
           <span>Published run · Read-only</span>
           <code id="run-id"></code>

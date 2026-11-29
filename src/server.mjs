@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { runAgent } from './engine.mjs';
 import { createProvider } from './provider.mjs';
 import { holdSprite } from './sprite.mjs';
+import { createStudioFeed, studioEvent, studioRun } from './studio.mjs';
 import { createTools } from './tools.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
@@ -40,10 +41,49 @@ const saveRun = database.prepare('INSERT INTO runs VALUES (?, ?) ON CONFLICT(id)
 const findRun = database.prepare('SELECT payload FROM runs WHERE id = ?');
 const getReview = database.prepare('SELECT payload FROM review WHERE id = 1');
 const saveReview = database.prepare('INSERT INTO review VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload');
+const getStudioRun = database.prepare(`
+  SELECT payload FROM runs WHERE json_extract(payload, '$.studioVisible') = 1
+  ORDER BY json_extract(payload, '$.startedAt') DESC LIMIT 1
+`);
 const pending = database.prepare("SELECT payload FROM runs WHERE json_extract(payload, '$.status') = 'running'").all();
 const now = () => new Date().toISOString();
+const publicRepository = 'superfly/sprites-js';
+const exampleUrl = (file) => new URL('../examples/' + file, import.meta.url);
+const liveExample = process.env.STUDIO_LIVE_ENABLED === '1' && process.env.GITHUB_REPOSITORY === publicRepository
+  ? {
+      goal: (await readFile(exampleUrl('sdk-brief.txt'), 'utf8')).trim(),
+      deliverable: JSON.parse(await readFile(exampleUrl('sdk-deliverable.json'), 'utf8')),
+    }
+  : null;
+
+function journal(row) {
+  return row ? JSON.parse(row.payload) : null;
+}
+
+function studioSnapshot() {
+  const active = studioRun(journal(getStudioRun.get()), publicRepository);
+  const reviewed = journal(getReview.get());
+  const recorded = reviewed && journal(findRun.get(reviewed.id));
+  const review = reviewed ? { ...reviewed,
+    events: (recorded?.events ?? reviewed.events).map((event, index) => studioEvent(event, index + 1, publicRepository)) } : null;
+  return {
+    current: active && active.id === review?.id
+      ? { ...active, artifacts: review.artifacts, result: review.result }
+      : active,
+    review,
+  };
+}
+
+const studio = createStudioFeed(studioSnapshot);
+
 function persist(run) {
   saveRun.run(run.id, JSON.stringify(run));
+}
+function appendEvent(run, event) {
+  const activity = { ...event, time: event.time ?? event.at ?? now(), sequence: run.events.length + 1 };
+  run.events.push(activity);
+  persist(run);
+  if (run.studioVisible) studio.activity(run.id, studioEvent(activity, activity.sequence, publicRepository));
 }
 for (const row of pending) {
   const run = JSON.parse(row.payload);
@@ -53,17 +93,29 @@ for (const row of pending) {
   for (const node of run.nodes) {
     if (node.status === 'running' || node.status === 'queued') node.status = 'interrupted';
   }
-  persist(run);
+  appendEvent(run, { type: 'run.finished', data: { status: run.status } });
 }
 
 const staticFiles = new Map(await Promise.all([
-  ['/', 'index.html', 'text/html; charset=utf-8'],
+  ['/', 'home.html', 'text/html; charset=utf-8'],
+  ['/home.js', 'home.js', 'text/javascript; charset=utf-8'],
+  ['/home.css', 'home.css', 'text/css; charset=utf-8'],
+  ['/studio', 'studio.html', 'text/html; charset=utf-8'],
+  ['/studio.js', 'studio.js', 'text/javascript; charset=utf-8'],
+  ['/studio.css', 'studio.css', 'text/css; charset=utf-8'],
+  ['/review', 'index.html', 'text/html; charset=utf-8'],
   ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
   ['/styles.css', 'styles.css', 'text/css; charset=utf-8'],
 ].map(async ([route, filename, type]) => [
   route, { body: await readFile(new URL('../public/' + filename, import.meta.url)), type },
 ])));
-staticFiles.set('/review', staticFiles.get('/'));
+staticFiles.set('/studio/', staticFiles.get('/studio'));
+staticFiles.set('/review/', staticFiles.get('/review'));
+staticFiles.set('/vendor/motion.js', {
+  body: await readFile(new URL('../node_modules/motion/dist/motion.js', import.meta.url)),
+  type: 'text/javascript; charset=utf-8',
+  immutable: true,
+});
 
 let running = false;
 async function execute(run) {
@@ -85,8 +137,7 @@ async function execute(run) {
           if (index < 0) run.nodes.push(node);
           else run.nodes[index] = node;
         }
-        run.events.push({ ...event, time: event.time ?? event.at ?? now() });
-        persist(run);
+        appendEvent(run, event);
       },
     });
     run.result = result.result;
@@ -95,16 +146,26 @@ async function execute(run) {
       const { name, path, headings, requiredText } = run.deliverable;
       const root = run.nodes.find((node) => node.parentId === null);
       const context = { node: root, signal: controller.signal };
-      const saved = await tools.save_source_sections.run({ name, path, headings }, context);
-      const checked = await tools.verify_artifact.run({ name, requiredText }, context);
-      for (const [toolName, output, passed] of [['save_source_sections', saved, true],
-        ['verify_artifact', checked, checked.passed && checked.sha256 === saved.sha256]]) {
-        const { text: _sourceText, ...receipt } = output;
-        run.events.push({
-          type: 'tool.finished', nodeId: root.id, time: now(),
-          data: { name: toolName, actor: 'runtime', status: passed ? 'completed' : 'failed', output: receipt },
-        });
+      async function runRuntimeTool(toolName, input, passed = () => true) {
+        const data = { name: toolName, actor: 'runtime', callId: randomUUID() };
+        const startedAt = performance.now();
+        appendEvent(run, { type: 'tool.running', nodeId: root.id, data });
+        let status = 'failed';
+        let receipt;
+        try {
+          const output = await tools[toolName].run(input, context);
+          const { text: _sourceText, ...metadata } = output;
+          receipt = metadata;
+          if (passed(output)) status = 'completed';
+          return output;
+        } finally {
+          appendEvent(run, { type: 'tool.finished', nodeId: root.id,
+            data: { ...data, status, output: receipt, durationMs: Math.round(performance.now() - startedAt) } });
+        }
       }
+      const saved = await runRuntimeTool('save_source_sections', { name, path, headings });
+      const checked = await runRuntimeTool('verify_artifact', { name, requiredText },
+        (output) => output.passed && output.sha256 === saved.sha256);
       if (!checked.passed || checked.sha256 !== saved.sha256) {
         throw new Error('The saved deliverable did not match the requested verification checks.');
       }
@@ -117,7 +178,8 @@ async function execute(run) {
     run.error = error instanceof Error ? error.message : 'The run could not finish.';
   } finally {
     run.finishedAt = now();
-    persist(run);
+    appendEvent(run, { type: 'run.finished', data: { status: run.status } });
+    if (run.studioVisible) studio.refresh();
     await releaseHold();
     running = false;
   }
@@ -145,14 +207,14 @@ async function readJson(req) {
 }
 
 function reviewEvent(event) {
-  const { type, nodeId, time, data = {} } = event;
-  const { name, tool, status, message, durationMs, childIds, actor } = data;
+  const { type, nodeId, time, sequence, data = {} } = event;
+  const { name, tool, status, action, turn, durationMs, childIds, actor } = data;
   const value = data.output ?? data.result;
   const receipt = value && typeof value === 'object' ? Object.fromEntries(
     ['connector', 'repository', 'path', 'issue', 'url', 'sha', 'sha256', 'name', 'bytes', 'passed', 'status', 'totalApps', 'sourceUrl', 'sourceSha']
       .filter((key) => ['string', 'number', 'boolean'].includes(typeof value[key])).map((key) => [key, value[key]]),
   ) : undefined;
-  return { type, nodeId, time, data: { name, tool, status, message, durationMs, childIds, actor, output: receipt } };
+  return { type, nodeId, time, sequence, data: { name, tool, status, action, turn, durationMs, childIds, actor, output: receipt } };
 }
 
 function validDeliverable(value) {
@@ -162,6 +224,14 @@ function validDeliverable(value) {
     value.headings.every((s) => typeof s === 'string' && s.trim() && s.length <= 120) &&
     Array.isArray(value.requiredText) && value.requiredText.length > 0 && value.requiredText.length <= 12 &&
     value.requiredText.every((s) => typeof s === 'string' && s.trim() && s.length <= 300);
+}
+
+function approvedBroadcast(goal, deliverable) {
+  if (!liveExample || !deliverable || goal !== liveExample.goal) return false;
+  const expected = liveExample.deliverable;
+  return deliverable.name === expected.name && deliverable.path === expected.path &&
+    JSON.stringify(deliverable.headings) === JSON.stringify(expected.headings) &&
+    JSON.stringify(deliverable.requiredText) === JSON.stringify(expected.requiredText);
 }
 
 async function getArtifacts(id) {
@@ -186,10 +256,13 @@ async function serve(req, res, allowOperator) {
     if (method === 'GET' || method === 'HEAD') {
       const file = staticFiles.get(path);
       if (file) {
-        res.writeHead(200, { ...headers, 'content-type': file.type });
+        res.writeHead(200, { ...headers, 'content-type': file.type,
+          ...(file.immutable ? { 'cache-control': 'public, max-age=3600' } : {}) });
         return res.end(method === 'HEAD' ? undefined : file.body);
       }
       if (path === '/health') return json(res, 200, { status: 'ok' });
+      if (path === '/api/studio') return json(res, 200, studioSnapshot());
+      if (path === '/api/studio/events' && method === 'GET') return studio.open(req, res, headers);
       if (path === '/api/review') {
         const saved = getReview.get();
         return json(res, 200, { run: saved ? JSON.parse(saved.payload) : null });
@@ -214,13 +287,20 @@ async function serve(req, res, allowOperator) {
       if (deliverable !== undefined && (!process.env.GITHUB_GATEWAY_URL || !validDeliverable(deliverable))) {
         return json(res, 400, { error: 'Provide a valid Markdown deliverable and a configured GitHub connector.' });
       }
+      const studioVisible = body.broadcast === true;
+      if (studioVisible && !approvedBroadcast(goal.trim(), deliverable)) {
+        return json(res, 400, { error: 'Live sharing is limited to the enabled public SDK example.' });
+      }
       if (running) return json(res, 409, { error: 'A run is already active.' });
       running = true;
       const run = { id: randomUUID(), goal: goal.trim(), status: 'running', startedAt: now(),
         provider: provider.name, finishedAt: null, result: null, nodes: [], events: [],
+        ...(studioVisible && { studioVisible: true }),
         ...(deliverable && { deliverable: { name: deliverable.name, path: deliverable.path,
           headings: deliverable.headings, requiredText: deliverable.requiredText } }) };
       persist(run);
+      if (studioVisible) studio.refresh();
+      appendEvent(run, { type: 'run.started', data: { status: 'running' } });
       void execute(run).catch((error) => { running = false; console.error(error.message); });
       return json(res, 202, { id: run.id, status: run.status });
     }
@@ -236,6 +316,7 @@ async function serve(req, res, allowOperator) {
       if (run.status !== 'completed') return json(res, 409, { error: 'Publish a completed run.' });
       const review = { ...run, events: run.events.map(reviewEvent), artifacts: await getArtifacts(run.id) };
       saveReview.run(JSON.stringify(review));
+      studio.refresh();
       return json(res, 200, { id: run.id, review: '/review' });
     }
     return json(res, 405, { error: 'Method not allowed.' });

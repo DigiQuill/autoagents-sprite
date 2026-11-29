@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Follow an AutoAgents execution from delegation to verified output.">
+  <title>Live Studio · AutoAgents</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/studio.js" type="module"></script>
+</head>
+<body>
+  <a class="skip-link" href="#studio">Skip to workspace</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="AutoAgents home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>AutoAgents</span></a>
+      <nav aria-label="Main navigation">
+        <a aria-current="page" href="/studio">Studio</a>
+        <a href="/review">Run review <span aria-hidden="true">↗</span></a>
+      </nav>
+      <div class="connection"><i id="connection-dot" data-state="connecting" aria-hidden="true"></i><span id="connection" role="status">Connecting</span></div>
+    </div>
+  </header>
+
+  <main id="studio" class="studio">
+    <div class="intro">
+      <div class="intro-copy">
+        <h1>Live Studio</h1>
+        <p id="goal">Watch the agent tree form as a run unfolds.</p>
+      </div>
+      <div class="run-meta">
+        <span class="state" id="run-status" data-tone="waiting">Waiting</span>
+        <span id="provider" class="provider" hidden></span>
+      </div>
+    </div>
+
+    <section class="metrics" aria-label="Run metrics">
+      <div><span>Agents</span><strong id="agent-count">0</strong></div>
+      <div><span>Active</span><strong class="lime" id="active-count">0</strong></div>
+      <div><span>Events</span><strong id="event-count">0</strong></div>
+      <div><span>Elapsed</span><strong id="elapsed">—</strong></div>
+    </section>
+
+    <div class="workbench">
+      <section class="panel graph" aria-labelledby="graph-heading">
+        <div class="panel-heading">
+          <div><h2 id="graph-heading">Agent tree</h2><span id="graph-count" class="panel-context">0 agents</span></div>
+          <div class="graph-controls" aria-label="Graph zoom">
+            <button class="icon-button" id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+            <button class="icon-button" id="fit" type="button" aria-label="Fit agent tree" title="Fit agent tree">Fit</button>
+            <button class="icon-button" id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+          </div>
+        </div>
+        <button class="latest-activity" id="latest-activity" type="button" disabled>
+          <span id="latest-icon" class="event-icon" aria-hidden="true">·</span>
+          <span id="latest-action">Waiting for the first event</span>
+          <time id="latest-time"></time>
+        </button>
+        <div class="graph-viewport" id="graph-viewport">
+          <div id="graph-empty" class="empty graph-empty">
+            <div class="empty-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <h3>No agents yet</h3>
+            <p>Agent assignments appear here as soon as a run delegates work.</p>
+          </div>
+          <div id="graph-spacer" hidden>
+            <div id="graph-stage">
+              <svg id="graph-edges" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>
+              <div id="graph-nodes" aria-label="Agent tree"></div>
+            </div>
+          </div>
+        </div>
+        <div class="graph-footer" aria-label="Agent status legend">
+          <span><i data-tone="running"></i>Running</span>
+          <span><i data-tone="success"></i>Completed</span>
+          <span><i data-tone="waiting"></i>Queued</span>
+          <span id="zoom-percent" class="zoom-percent"></span>
+        </div>
+      </section>
+
+      <aside class="panel inspector" aria-labelledby="inspector-heading">
+        <div class="panel-heading">
+          <div><h2 id="inspector-heading">Inspector</h2><span class="panel-context" id="inspector-context"></span></div>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Inspector view">
+          <button id="tab-agent" role="tab" aria-selected="true" aria-controls="inspector-content" type="button" data-tab="agent">Agent</button>
+          <button id="tab-event" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="event">Event</button>
+          <button id="tab-sources" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="sources">Sources</button>
+          <button id="tab-output" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="output">Output</button>
+        </div>
+        <div id="inspector-content" class="inspector-content" role="tabpanel" aria-labelledby="tab-agent" tabindex="0">
+          <p class="empty-text">Select an agent or an event to see its details.</p>
+        </div>
+      </aside>
+
+      <section class="panel activity" aria-labelledby="activity-heading">
+        <div class="panel-heading activity-heading">
+          <div><h2 id="activity-heading">Activity</h2><span class="panel-context" id="timeline-context">No events</span></div>
+          <div class="play-controls" aria-label="Timeline playback">
+            <button class="icon-button" id="step-back" type="button" aria-label="Previous event" title="Previous event">‹</button>
+            <button class="icon-button play-button" id="play" type="button" aria-label="Play timeline" title="Play timeline">▶</button>
+            <button class="icon-button" id="step-next" type="button" aria-label="Next event" title="Next event">›</button>
+            <button class="live-button" id="follow" type="button" aria-pressed="true">Follow</button>
+          </div>
+        </div>
+        <div class="timeline">
+          <label class="sr-only" for="cursor">Execution timeline</label>
+          <input id="cursor" type="range" min="0" max="0" value="0" disabled>
+          <output id="cursor-value" for="cursor">—</output>
+        </div>
+        <div id="activity-feed" class="activity-feed" tabindex="0" aria-label="Activity events">
+          <p id="activity-empty" class="empty-text">Waiting for the first event.</p>
+          <ol id="event-list" aria-label="Event timeline"></ol>
+        </div>
+      </section>
+    </div>
+    <footer class="studio-footer"><span id="run-id"></span><a href="/review">Open completed run review <span aria-hidden="true">↗</span></a></footer>
+  </main>
+</body>
+</html>

@@ -61,7 +61,16 @@ test('runs independent specialists concurrently, preserves nested tool evidence 
   assert.ok(settled.nodes.every((node) => node.status === 'completed'));
   assert.equal(settled.nodes.find((node) => node.depth === 2).parentId,
     settled.nodes.find((node) => node.title === 'Inspect repository').id);
-  assert.equal(events.find((event) => event.type === 'tool.finished').data.output.number, 4);
+  const toolFinished = events.find((event) => event.type === 'tool.finished');
+  assert.equal(toolFinished.data.output.number, 4);
+  assert.deepEqual(events.filter((event) => event.data.callId === toolFinished.data.callId).map(({ type }) => type),
+    ['tool.started', 'tool.running', 'tool.finished']);
+  for (const turn of events.filter(({ type }) => type === 'model.finished')) {
+    const actions = events.filter((event) =>
+      event.nodeId === turn.nodeId && event.data.turn === turn.data.turn && event.type.startsWith('model.'));
+    assert.deepEqual(actions.map(({ type }) => type), ['model.queued', 'model.started', 'model.finished']);
+    assert.ok(turn.data.durationMs >= 0);
+  }
   assert.deepEqual(events.map((event) => event.sequence), events.map((_, index) => index + 1));
 });
 

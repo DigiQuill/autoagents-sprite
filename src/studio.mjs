@@ -1,0 +1,146 @@
+const nodeStatuses = new Set(['queued', 'running', 'completed', 'failed', 'canceled', 'interrupted']);
+const actions = new Set(['delegate', 'tool', 'finish', 'invalid']);
+const eventKinds = new Set(['run.started', 'run.finished', 'node.created', 'node.updated', 'node.delegated',
+  'node.decision', 'model.queued', 'model.started', 'model.finished', 'tool.started', 'tool.running', 'tool.finished']);
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const safeLabel = /^[\p{L}\p{N} ,.&'()_:/–-]{1,96}$/u;
+const iso = (value) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d.*Z$/.test(value) ? value : undefined;
+const id = (value) => typeof value === 'string' && uuid.test(value) ? value : undefined;
+const integer = (value) => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+function titleFor(node) {
+  if (!node.parentId) return 'Master agent';
+  const title = typeof node.title === 'string' ? node.title.trim() : '';
+  return safeLabel.test(title) && !/(?:\/\/|[a-z0-9_-]{20,})/i.test(title)
+    ? title : 'Specialist';
+}
+
+export function studioNode(node) {
+  return {
+    id: id(node.id),
+    parentId: id(node.parentId) ?? null,
+    title: titleFor(node),
+    depth: integer(node.depth),
+    status: nodeStatuses.has(node.status) ? node.status : 'queued',
+    startedAt: iso(node.startedAt),
+    finishedAt: iso(node.finishedAt),
+  };
+}
+
+function sourceUrl(value, repository) {
+  if (!repository || typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    if (url.origin === 'https://github.com' && !url.username && !url.password &&
+        (url.pathname.startsWith('/' + repository + '/blob/') ||
+         url.pathname.startsWith('/' + repository + '/issues/'))) {
+      return url.origin + url.pathname;
+    }
+  } catch {}
+  return undefined;
+}
+
+function receipt(value, repository) {
+  if (!value || typeof value !== 'object') return undefined;
+  const digest = (s, length) => typeof s === 'string' && new RegExp('^[0-9a-f]{' + length + '}$').test(s) ? s : undefined;
+  const name = typeof value.name === 'string' && /^[\w.-]{1,80}$/.test(value.name) ? value.name : undefined;
+  return {
+    connector: value.connector === 'GitHub' ? 'GitHub' : undefined,
+    repository: value.repository === repository ? repository : undefined,
+    url: sourceUrl(value.url, repository),
+    sourceUrl: sourceUrl(value.sourceUrl, repository),
+    sha: digest(value.sha, 40),
+    sourceSha: digest(value.sourceSha, 40),
+    sha256: digest(value.sha256, 64),
+    name,
+    bytes: integer(value.bytes),
+    passed: typeof value.passed === 'boolean' ? value.passed : undefined,
+  };
+}
+
+export function studioEvent(event, sequence, repository) {
+  const data = event.data ?? {};
+  const name = typeof data.name === 'string' && /^[a-z_]{1,50}$/.test(data.name) ? data.name : undefined;
+  return {
+    type: eventKinds.has(event.type) ? event.type : 'activity',
+    nodeId: id(event.nodeId) ?? null,
+    time: iso(event.time ?? event.at),
+    sequence,
+    data: {
+      node: id(data.node?.id) ? studioNode(data.node) : undefined,
+      childIds: Array.isArray(data.childIds) ? data.childIds.filter(id) : undefined,
+      status: nodeStatuses.has(data.status) ? data.status : undefined,
+      action: actions.has(data.action) ? data.action : undefined,
+      turn: integer(data.turn),
+      durationMs: integer(data.durationMs),
+      callId: id(data.callId),
+      name,
+      actor: data.actor === 'runtime' ? 'runtime' : undefined,
+      output: receipt(data.output, repository),
+    },
+  };
+}
+
+export function studioRun(run, repository) {
+  if (!run) return null;
+  return {
+    id: id(run.id),
+    goal: 'Build a verified quick reference from the Fly Sprites SDK.',
+    status: nodeStatuses.has(run.status) ? run.status : 'queued',
+    startedAt: iso(run.startedAt),
+    finishedAt: iso(run.finishedAt),
+    provider: typeof run.provider === 'string' && safeLabel.test(run.provider) ? run.provider : 'Configured model',
+    nodes: run.nodes.map(studioNode),
+    events: run.events.map((event, index) => studioEvent(event, index + 1, repository)),
+    result: run.status === 'completed' ? { summary: 'The run completed. Evidence and tool outcomes are in the activity log.' } : null,
+    artifacts: [],
+  };
+}
+
+export function createStudioFeed(snapshot) {
+  const clients = new Set();
+  function send(res, kind, value, cursor) {
+    if (res.destroyed || res.writableEnded) return;
+    const frame = (cursor ? 'id: ' + cursor + '\n' : '') + 'event: ' + kind + '\ndata: ' + JSON.stringify(value) + '\n\n';
+    if (!res.write(frame) && res.writableLength > 256 * 1024) res.destroy();
+  }
+  function activityFor(client, runId, event) {
+    send(client, 'activity', { runId, event }, runId + ':' + event.sequence);
+  }
+  return {
+    open(req, res, headers) {
+      if (clients.size >= 32) {
+        res.writeHead(503, { ...headers, 'retry-after': '10' });
+        return res.end('The live feed is full. Try the run snapshot.');
+      }
+      const state = snapshot();
+      res.writeHead(200, { ...headers, 'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
+      res.flushHeaders();
+      res.write('retry: 6000\n\n');
+      clients.add(res);
+      const heartbeat = setInterval(() => res.write(': keepalive\n\n'), 12_000);
+      const lifetime = setTimeout(() => res.end(), state.current?.status === 'running' ? 55_000 : 18_000);
+      res.once('close', () => {
+        clients.delete(res);
+        clearInterval(heartbeat);
+        clearTimeout(lifetime);
+      });
+      send(res, 'snapshot', state);
+      const cursor = String(req.headers['last-event-id'] ?? '').match(/^([0-9a-f-]{36}):(\d{1,8})$/i);
+      if (cursor && cursor[1] === state.current?.id) {
+        for (const event of state.current.events) {
+          if (event.sequence > Number(cursor[2])) activityFor(res, cursor[1], event);
+        }
+      }
+    },
+    activity(runId, event) {
+      for (const client of clients) activityFor(client, runId, event);
+    },
+    refresh() {
+      if (clients.size === 0) return;
+      const state = snapshot();
+      for (const client of clients) send(client, 'snapshot', state);
+    },
+  };
+}

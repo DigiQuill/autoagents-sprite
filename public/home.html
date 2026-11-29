@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#14151a">
+    <meta name="description" content="AutoAgents plans work, delegates to specialists, and records the result and evidence.">
+    <title>AutoAgents</title>
+    <link rel="stylesheet" href="/home.css">
+    <script type="module" src="/home.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="wordmark" href="/" aria-label="AutoAgents home">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>AutoAgents</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary">
+          <a href="/studio">Studio</a>
+          <a href="/review">Run review</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="hero">
+        <section class="intro" aria-labelledby="intro-title">
+          <p class="platform"><span aria-hidden="true"></span> Agent workspace on Fly Sprites</p>
+          <h1 id="intro-title">An agent team that <em>adapts to the work.</em></h1>
+          <p class="intro-copy">Give AutoAgents a goal. It plans the work, delegates to specialists, and saves the results and evidence for review.</p>
+          <div class="actions">
+            <a class="action primary" href="/studio">Open Studio <span aria-hidden="true">↗</span></a>
+            <a class="action secondary" href="/review">Explore a run <span aria-hidden="true">→</span></a>
+          </div>
+        </section>
+        <figure class="graph-panel" aria-labelledby="graph-title">
+          <header class="graph-header">
+            <div class="graph-title">
+              <span class="graph-icon" aria-hidden="true"></span>
+              <h2 id="graph-title">Agent topology</h2>
+            </div>
+            <p id="graph-status" class="graph-status" aria-live="polite">Connecting</p>
+          </header>
+          <div id="plot" class="plot">
+            <canvas id="canvas" aria-hidden="true"></canvas>
+            <div id="labels" class="labels" aria-hidden="true"></div>
+            <div id="empty-graph" class="empty-graph">
+              <span class="empty-mark" aria-hidden="true"></span>
+              <p id="empty-copy">Loading graph</p>
+            </div>
+            <ul id="accessible-graph" class="sr-only" aria-label="Agents and assignments"></ul>
+          </div>
+          <figcaption class="graph-footer">
+            <div id="graph-counts" class="graph-counts" hidden>
+              <span><strong id="agent-count"></strong> agents</span>
+              <span><strong id="tool-count"></strong> tool calls</span>
+            </div>
+            <p id="graph-event" class="graph-event">Waiting for run data</p>
+          </figcaption>
+        </figure>
+      </div>
+      <section class="workflow" aria-labelledby="workflow-title">
+        <header class="workflow-header">
+          <h2 id="workflow-title">From goal to deliverable</h2>
+          <p id="workflow-source">Waiting for run data</p>
+        </header>
+        <ol class="workflow-stages">
+          <li class="stage">
+            <span class="stage-icon branch-icon" aria-hidden="true"></span>
+            <h3>Plan and delegate</h3>
+            <p id="stage-plan" class="stage-result">No assignments recorded</p>
+            <p id="stage-depth" class="stage-detail" hidden></p>
+          </li>
+          <li class="stage">
+            <span class="stage-icon work-icon" aria-hidden="true"></span>
+            <h3>Work in parallel</h3>
+            <p id="stage-work" class="stage-result">No specialist activity</p>
+            <p id="stage-source" class="stage-detail" hidden></p>
+          </li>
+          <li class="stage">
+            <span class="stage-icon check-icon" aria-hidden="true"></span>
+            <h3>Check and deliver</h3>
+            <p id="stage-check" class="stage-result">No verified output</p>
+            <p id="stage-file" class="stage-detail" hidden></p>
+            <a id="stage-open-file" class="stage-link" href="/review#artifact-panel" hidden>Open saved file <span aria-hidden="true">↗</span></a>
+          </li>
+        </ol>
+      </section>
+    </main>
+  </body>
+</html>
