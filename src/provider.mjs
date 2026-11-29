@@ -3,6 +3,31 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+const string = { type: 'string' };
+const decisionFormat = {
+  type: 'object',
+  oneOf: [
+    {
+      properties: {
+        action: { const: 'delegate' },
+        tasks: { type: 'array', minItems: 1, items: {
+          type: 'object', properties: { title: string, assignment: string },
+          required: ['title', 'assignment'], additionalProperties: false,
+        } },
+      },
+      required: ['action', 'tasks'], additionalProperties: false,
+    },
+    {
+      properties: { action: { const: 'tool' }, name: string, input: { type: 'object', additionalProperties: true } },
+      required: ['action', 'name', 'input'], additionalProperties: false,
+    },
+    {
+      properties: { action: { const: 'finish' }, summary: string, artifact: string },
+      required: ['action', 'summary'], additionalProperties: false,
+    },
+  ],
+};
+
 export function gatewayUrl(raw, provider) {
   const url = new URL(raw);
   if (url.protocol !== 'https:' || url.hostname !== 'api.sprites.dev' ||
@@ -56,8 +81,9 @@ export function createProvider(env = process.env) {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            model: env.MODEL_ID, messages, stream: false, format: 'json',
-            options: { temperature: 0.2, num_ctx: 4096, num_predict: 900 },
+            model: env.MODEL_ID, messages, stream: false,
+            format: messages.some(({ role }) => role === 'system') ? decisionFormat : 'json',
+            options: { temperature: 0, num_ctx: 4096, num_predict: 580, num_thread: 4 },
           }),
           signal,
         });

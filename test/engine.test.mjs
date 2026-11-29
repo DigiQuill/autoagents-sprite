@@ -15,6 +15,7 @@ test('runs independent specialists concurrently, preserves nested tool evidence 
   const events = [];
   const settled = await runAgent({
     goal: 'Compare the test repository against an independent project constraint',
+    limits: { minCompletedDepth: 2 },
     async complete({ messages, role, signal }) {
       const assignment = messages[1].content;
       if (role === 'coordinator') {
@@ -30,6 +31,7 @@ test('runs independent specialists concurrently, preserves nested tool evidence 
         activeSpecialists -= 1;
       }
       if (assignment === 'Inspect repository') {
+        assert.match(messages[0].content, /completed delegation through depth 2/);
         if (messages.length === 2) return delegate('Read one issue');
         assert.match(messages.at(-1).content, /Connector returned an issue/);
         return finished('Connector returned an issue');
@@ -61,6 +63,17 @@ test('runs independent specialists concurrently, preserves nested tool evidence 
     settled.nodes.find((node) => node.title === 'Inspect repository').id);
   assert.equal(events.find((event) => event.type === 'tool.finished').data.output.number, 4);
   assert.deepEqual(events.map((event) => event.sequence), events.map((_, index) => index + 1));
+});
+
+test('requires the requested completed depth before accepting a result', async () => {
+  await assert.rejects(runAgent({
+    goal: 'Require a completed child',
+    limits: { minCompletedDepth: 1, maxTurns: 2 },
+    complete({ messages }) {
+      if (messages.length > 2) assert.match(messages.at(-1).content, /needs a completed delegation chain/);
+      return finished('Attempt to finish without a child');
+    },
+  }), /turn limit/);
 });
 
 test('denies excess delegation and unknown tools without calling them', async () => {

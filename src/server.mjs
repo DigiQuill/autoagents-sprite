@@ -20,6 +20,7 @@ const hash = (value) => createHash('sha256').update(value).digest();
 const operatorDigest = hash('Bearer ' + operatorToken);
 const limits = {
   maxDepth: Number(process.env.MAX_DEPTH || 3),
+  minCompletedDepth: Number(process.env.MIN_COMPLETED_DEPTH || 0),
   maxNodes: Number(process.env.MAX_NODES || 12),
   maxConcurrency: Number(process.env.MAX_CONCURRENCY || 4),
   timeoutMs: Number(process.env.RUN_TIMEOUT_MS || 12 * 60_000),
