@@ -56,4 +56,4 @@ Solid arrows within the tree show work assigned downward. Each child sends its r
 - **State.** The Sprite service records the agent tree, results, and checkpoints in SQLite on persistent storage. The runtime uses saved state to resume work and stream progress after a reconnect. The operator can send guidance to a branch or cancel it.
 - **Configuration.** Configure model selection, parallelism, work budgets, workspace paths, and the GitHub connector's permitted repositories. The service uses Fly's Tasks API to hold the Sprite awake during active background work.
 
-This initial repository contains the architecture for the planned Sprite runtime. The [AutoAgents Owner pilot](https://gitlab.com/keatwill/agent-foundation/-/blob/8c3f2be348df55379efd3fbeba9657dc776a8506/docs/owner-pilot-architecture.md) is the reference for run state, specialist delegation, and the Codex runner.
+This initial repository contains the architecture for the planned Sprite runtime.
