@@ -25,7 +25,7 @@ export function createTools(workspace, env = process.env) {
       },
     },
     verify_artifact: {
-      description: 'Read a saved artifact from disk and verify SHA-256 and required text. Input {"name":"file.md","requiredText":["literal phrase"]}.',
+      description: 'Read a saved artifact from disk and verify SHA-256 and required text. Returns its text to support independent review. Input {"name":"file.md","requiredText":["literal phrase"]}.',
       async run({ name, requiredText = [] }) {
         if (typeof name !== 'string' || !artifactName.test(name) || !Array.isArray(requiredText) ||
             requiredText.length > 12 || requiredText.some((v) => typeof v !== 'string' || !v || v.length > 300)) {
@@ -37,7 +37,8 @@ export function createTools(workspace, env = process.env) {
         const bytes = await readFile(path);
         const contents = bytes.toString('utf8');
         const missingText = requiredText.filter((text) => !contents.includes(text));
-        return { name, bytes: size, sha256: artifactDigest(bytes), passed: size > 0 && !missingText.length, missingText };
+        return { name, bytes: size, sha256: artifactDigest(bytes), passed: size > 0 && !missingText.length,
+          missingText, text: contents.slice(0, 12_000) };
       },
     },
   };

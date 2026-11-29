@@ -47,7 +47,28 @@ export function createProvider(env = process.env) {
   if (backend === 'codex') {
     return { name: 'Codex', complete: ({ messages, signal }) => runCodex(messages, signal, env.CODEX_MODEL) };
   }
-  if (backend !== 'gateway') throw new Error('MODEL_BACKEND must be codex or gateway.');
+  if (backend === 'ollama') {
+    if (!env.MODEL_ID) throw new Error('Set MODEL_ID to the installed Ollama model.');
+    return {
+      name: 'Ollama/' + env.MODEL_ID,
+      async complete({ messages, signal }) {
+        const response = await fetch('http://127.0.0.1:11434/api/chat', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            model: env.MODEL_ID, messages, stream: false, format: 'json',
+            options: { temperature: 0.2, num_ctx: 8192, num_predict: 1400 },
+          }),
+          signal,
+        });
+        if (!response.ok) throw new Error('Ollama returned HTTP ' + response.status + '.');
+        const content = (await response.json()).message?.content;
+        if (typeof content !== 'string' || !content.trim()) throw new Error('Ollama returned no decision.');
+        return content;
+      },
+    };
+  }
+  if (backend !== 'gateway') throw new Error('MODEL_BACKEND must be codex, gateway, or ollama.');
   if (!env.MODEL_ID || !env.MODEL_GATEWAY_URL) throw new Error('Set MODEL_ID and MODEL_GATEWAY_URL.');
   const url = new URL(env.MODEL_GATEWAY_URL);
   const provider = url.pathname.split('/')[3];
