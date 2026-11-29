@@ -19,10 +19,6 @@ const decisionVariants = [
       required: ['action', 'tasks'], additionalProperties: false,
     },
     {
-      properties: { action: { const: 'tool' }, name: string, input: { type: 'object', additionalProperties: true } },
-      required: ['action', 'name', 'input'], additionalProperties: false,
-    },
-    {
       properties: {
         action: { const: 'finish' },
         summary: { ...string, maxLength: 1100 },
@@ -80,10 +76,14 @@ export function createProvider(env = process.env) {
     if (!env.MODEL_ID) throw new Error('Set MODEL_ID to the installed Ollama model.');
     return {
       name: 'Ollama/' + env.MODEL_ID,
-      async complete({ messages, signal, requiredAction }) {
+      async complete({ messages, signal, requiredAction, toolSchemas = [] }) {
+        const toolVariants = toolSchemas.map(({ name, input }) => ({
+          properties: { action: { const: 'tool' }, name: { const: name }, input },
+          required: ['action', 'name', 'input'], additionalProperties: false,
+        }));
         const format = requiredAction === 'delegate'
           ? { type: 'object', ...decisionVariants[0] }
-          : { type: 'object', oneOf: decisionVariants };
+          : { type: 'object', oneOf: [...decisionVariants, ...toolVariants] };
         const response = await fetch('http://127.0.0.1:11434/api/chat', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },

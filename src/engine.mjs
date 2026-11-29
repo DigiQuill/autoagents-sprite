@@ -155,6 +155,9 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
   const schedule = createScheduler(config.maxConcurrency);
   const availableTools = new Map(Object.entries(tools));
   const toolList = [...availableTools].map(([name, tool]) => ({ name, description: tool.description }));
+  const toolSchemas = [...availableTools].map(([name, tool]) => ({
+    name, input: tool.inputSchema || { type: 'object', additionalProperties: true },
+  }));
   const nodes = [];
   let sequence = 0;
   let eventQueue = Promise.resolve();
@@ -257,6 +260,7 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
           messages: [...messages],
           role: node.parentId ? 'specialist' : 'coordinator',
           requiredAction: requireDelegation ? 'delegate' : undefined,
+          toolSchemas,
           signal: runSignal,
         })));
         let decision;

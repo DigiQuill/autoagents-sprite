@@ -128,7 +128,7 @@ function reviewEvent(event) {
   const { name, tool, status, message, durationMs, childIds } = data;
   const value = data.output ?? data.result;
   const receipt = value && typeof value === 'object' ? Object.fromEntries(
-    ['connector', 'repository', 'path', 'issue', 'url', 'sha', 'sha256', 'name', 'bytes', 'passed', 'status', 'totalApps']
+    ['connector', 'repository', 'path', 'issue', 'url', 'sha', 'sha256', 'name', 'bytes', 'passed', 'status', 'totalApps', 'sourceUrl', 'sourceSha']
       .filter((key) => ['string', 'number', 'boolean'].includes(typeof value[key])).map((key) => [key, value[key]]),
   ) : undefined;
   return { type, nodeId, time, data: { name, tool, status, message, durationMs, childIds, output: receipt } };
