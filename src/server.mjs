@@ -18,6 +18,12 @@ if (typeof operatorToken !== 'string' || operatorToken.length < 24) {
 }
 const hash = (value) => createHash('sha256').update(value).digest();
 const operatorDigest = hash('Bearer ' + operatorToken);
+const limits = {
+  maxDepth: Number(process.env.MAX_DEPTH || 3),
+  maxNodes: Number(process.env.MAX_NODES || 12),
+  maxConcurrency: Number(process.env.MAX_CONCURRENCY || 4),
+  timeoutMs: Number(process.env.RUN_TIMEOUT_MS || 12 * 60_000),
+};
 
 const provider = createProvider();
 await mkdir(dataDir, { recursive: true, mode: 0o700 });
@@ -68,7 +74,7 @@ async function execute(run) {
       goal: run.goal,
       complete: provider.complete,
       tools: createTools(workspace(run.id)),
-      limits: { timeoutMs: 12 * 60_000 },
+      limits,
       signal: controller.signal,
       onEvent(event) {
         const node = event.data?.node;

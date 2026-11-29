@@ -57,7 +57,7 @@ export function createProvider(env = process.env) {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             model: env.MODEL_ID, messages, stream: false, format: 'json',
-            options: { temperature: 0.2, num_ctx: 8192, num_predict: 1400 },
+            options: { temperature: 0.2, num_ctx: 4096, num_predict: 900 },
           }),
           signal,
         });
