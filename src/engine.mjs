@@ -252,9 +252,11 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
       runSignal.throwIfAborted();
       await setState(node, 'running', { startedAt: new Date().toISOString() });
       for (let turn = 1; turn <= config.maxTurns; turn += 1) {
+        const requireDelegation = completedDepth(node) < node.requiredDepth;
         const raw = await schedule(() => withAbort(runSignal, () => complete({
           messages: [...messages],
           role: node.parentId ? 'specialist' : 'coordinator',
+          requiredAction: requireDelegation ? 'delegate' : undefined,
           signal: runSignal,
         })));
         let decision;
@@ -267,15 +269,15 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
         }
         messages.push({ role: 'assistant', content: JSON.stringify(decision) });
         await emit('node.decision', node, { turn, action: decision.action });
+        if (requireDelegation && decision.action !== 'delegate') {
+          feedback(messages, 'Scheduler response', {
+            error: 'This assignment still needs a completed delegation chain.',
+            requiredDepth: node.requiredDepth,
+            completedDepth: completedDepth(node),
+          });
+          continue;
+        }
         if (decision.action === 'finish') {
-          if (completedDepth(node) < node.requiredDepth) {
-            feedback(messages, 'Scheduler response', {
-              error: 'This assignment still needs a completed delegation chain.',
-              requiredDepth: node.requiredDepth,
-              completedDepth: completedDepth(node),
-            });
-            continue;
-          }
           const { summary, artifact } = decision;
           const result = { summary, ...(artifact ? { artifact } : {}) };
           await setState(node, 'completed', { finishedAt: new Date().toISOString(), result });

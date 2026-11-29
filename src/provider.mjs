@@ -4,14 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const string = { type: 'string' };
-const decisionFormat = {
-  type: 'object',
-  oneOf: [
+const decisionVariants = [
     {
       properties: {
         action: { const: 'delegate' },
         tasks: { type: 'array', minItems: 1, items: {
-          type: 'object', properties: { title: string, assignment: string },
+          type: 'object', properties: {
+            title: { ...string, maxLength: 120 },
+            assignment: { ...string, maxLength: 550 },
+          },
           required: ['title', 'assignment'], additionalProperties: false,
         } },
       },
@@ -22,11 +23,14 @@ const decisionFormat = {
       required: ['action', 'name', 'input'], additionalProperties: false,
     },
     {
-      properties: { action: { const: 'finish' }, summary: string, artifact: string },
+      properties: {
+        action: { const: 'finish' },
+        summary: { ...string, maxLength: 1100 },
+        artifact: { ...string, maxLength: 1700 },
+      },
       required: ['action', 'summary'], additionalProperties: false,
     },
-  ],
-};
+];
 
 export function gatewayUrl(raw, provider) {
   const url = new URL(raw);
@@ -76,14 +80,17 @@ export function createProvider(env = process.env) {
     if (!env.MODEL_ID) throw new Error('Set MODEL_ID to the installed Ollama model.');
     return {
       name: 'Ollama/' + env.MODEL_ID,
-      async complete({ messages, signal }) {
+      async complete({ messages, signal, requiredAction }) {
+        const format = requiredAction === 'delegate'
+          ? { type: 'object', ...decisionVariants[0] }
+          : { type: 'object', oneOf: decisionVariants };
         const response = await fetch('http://127.0.0.1:11434/api/chat', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             model: env.MODEL_ID, messages, stream: false,
-            format: messages.some(({ role }) => role === 'system') ? decisionFormat : 'json',
-            options: { temperature: 0, num_ctx: 4096, num_predict: 580, num_thread: 4 },
+            format: messages.some(({ role }) => role === 'system') ? format : 'json',
+            options: { temperature: 0, num_ctx: 4096, num_predict: 920, num_thread: 4 },
           }),
           signal,
         });
