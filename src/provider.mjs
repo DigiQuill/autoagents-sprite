@@ -88,7 +88,7 @@ export function createProvider(env = process.env) {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            model: env.MODEL_ID, messages, stream: false,
+            model: env.MODEL_ID, messages, stream: false, think: false,
             format: messages.some(({ role }) => role === 'system') ? format : 'json',
             options: { temperature: 0, num_ctx: 4096, num_predict: 920, num_thread: 4 },
           }),

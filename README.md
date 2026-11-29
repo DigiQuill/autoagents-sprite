@@ -76,4 +76,8 @@ npm run operator -- publish RUN_ID
 
 The Sprite URL serves the published review at `/review`. Configure who can reach the URL through Fly. The page renders the approved run from the service without granting operator access.
 
+To request a deterministic Markdown deliverable after the agents finish gathering sources, pass a JSON file as the second argument to `start`. Specify `name`, a repository-relative Markdown `path`, exact second-level `headings`, and the literal `requiredText` strings to check. The engine reads through the GitHub connector, then the runtime assembles and checks the file and records each tool receipt.
+
+The [SDK example](examples/sdk-brief.txt) uses the GitHub connector with `GITHUB_REPOSITORY=superfly/sprites-js` and exercises nested delegation with `MIN_COMPLETED_DEPTH=2`. Run it with `npm run operator -- start examples/sdk-brief.txt examples/sdk-deliverable.json`.
+
 `npm test` checks nested delegation, overlapping workers, tool limits, and cancellation against a deterministic provider fixture. The preflight script tests real provider and connector access from the target environment.

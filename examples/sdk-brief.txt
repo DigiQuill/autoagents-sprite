@@ -1,0 +1,5 @@
+Gather evidence for a quick reference to the Fly Sprites JavaScript SDK.
+
+Delegate two assignments in parallel. Have a source lead delegate the GitHub lookup to one smaller sub-agent. The lookup agent should read README.md via github_read with maxChars of 1600, then report the source URL and the titles of its setup sections. Have the other specialist independently list which README sections a new developer would need and then finish.
+
+Collect the two results and give a short source summary. The runtime assembles the requested file and verifies it from the source you read.

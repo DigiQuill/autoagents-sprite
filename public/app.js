@@ -167,7 +167,7 @@ function evidenceDetail(event, nodesById) {
   const time = formatTime(event.time ?? event.at ?? event.timestamp);
   const details = element("details");
   const summary = element("summary", null, label || "Recorded event");
-  const meta = [node?.title, time].filter(Boolean).join(" · ");
+  const meta = [data.actor === "runtime" ? "Runtime check" : node?.title, time].filter(Boolean).join(" · ");
   if (meta) summary.append(element("span", "event-meta", meta));
   details.append(summary);
 

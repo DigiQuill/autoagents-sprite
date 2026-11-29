@@ -19,7 +19,8 @@ async function request(path, method = 'GET', body) {
 
 if (command === 'start' && value) {
   const goal = await readFile(value, 'utf8');
-  console.log(JSON.stringify(await request('/api/runs', 'POST', { goal }), null, 2));
+  const deliverable = flag ? JSON.parse(await readFile(flag, 'utf8')) : undefined;
+  console.log(JSON.stringify(await request('/api/runs', 'POST', { goal, deliverable }), null, 2));
 } else if (command === 'inspect' && value) {
   const deadline = Date.now() + 13 * 60_000;
   let reply;
@@ -32,5 +33,5 @@ if (command === 'start' && value) {
 } else if (command === 'publish' && value) {
   console.log(JSON.stringify(await request('/api/runs/' + encodeURIComponent(value) + '/publish', 'POST'), null, 2));
 } else {
-  throw new Error('Usage: npm run operator -- start GOAL_FILE | inspect RUN_ID [--wait] | publish RUN_ID');
+  throw new Error('Usage: npm run operator -- start GOAL_FILE [DELIVERABLE_JSON] | inspect RUN_ID [--wait] | publish RUN_ID');
 }

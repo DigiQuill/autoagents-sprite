@@ -1,0 +1,10 @@
+{
+  "name": "sprites-sdk-starter.md",
+  "path": "README.md",
+  "headings": ["Requirements", "Installation", "Quick Start"],
+  "requiredText": [
+    "Node.js 24.0.0 or later",
+    "npm install @fly/sprites",
+    "new SpritesClient"
+  ]
+}

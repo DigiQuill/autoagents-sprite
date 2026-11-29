@@ -71,10 +71,11 @@ async function execute(run) {
   let releaseHold = async () => {};
   try {
     releaseHold = await holdSprite(run.id);
+    const tools = createTools(workspace(run.id));
     const result = await runAgent({
       goal: run.goal,
       complete: provider.complete,
-      tools: createTools(workspace(run.id)),
+      tools: run.deliverable ? { github_read: tools.github_read } : tools,
       limits,
       signal: controller.signal,
       onEvent(event) {
@@ -90,6 +91,26 @@ async function execute(run) {
     });
     run.result = result.result;
     run.nodes = result.nodes;
+    if (run.deliverable) {
+      const { name, path, headings, requiredText } = run.deliverable;
+      const root = run.nodes.find((node) => node.parentId === null);
+      const context = { node: root, signal: controller.signal };
+      const saved = await tools.save_source_sections.run({ name, path, headings }, context);
+      const checked = await tools.verify_artifact.run({ name, requiredText }, context);
+      for (const [toolName, output, passed] of [['save_source_sections', saved, true],
+        ['verify_artifact', checked, checked.passed && checked.sha256 === saved.sha256]]) {
+        const { text: _sourceText, ...receipt } = output;
+        run.events.push({
+          type: 'tool.finished', nodeId: root.id, time: now(),
+          data: { name: toolName, actor: 'runtime', status: passed ? 'completed' : 'failed', output: receipt },
+        });
+      }
+      if (!checked.passed || checked.sha256 !== saved.sha256) {
+        throw new Error('The saved deliverable did not match the requested verification checks.');
+      }
+      run.result = { summary: 'Saved and verified ' + name + ' against ' + requiredText.length +
+        ' content checks. The file uses the selected GitHub source sections and records the source revision.' };
+    }
     run.status = 'completed';
   } catch (error) {
     run.status = 'failed';
@@ -125,13 +146,22 @@ async function readJson(req) {
 
 function reviewEvent(event) {
   const { type, nodeId, time, data = {} } = event;
-  const { name, tool, status, message, durationMs, childIds } = data;
+  const { name, tool, status, message, durationMs, childIds, actor } = data;
   const value = data.output ?? data.result;
   const receipt = value && typeof value === 'object' ? Object.fromEntries(
     ['connector', 'repository', 'path', 'issue', 'url', 'sha', 'sha256', 'name', 'bytes', 'passed', 'status', 'totalApps', 'sourceUrl', 'sourceSha']
       .filter((key) => ['string', 'number', 'boolean'].includes(typeof value[key])).map((key) => [key, value[key]]),
   ) : undefined;
-  return { type, nodeId, time, data: { name, tool, status, message, durationMs, childIds, output: receipt } };
+  return { type, nodeId, time, data: { name, tool, status, message, durationMs, childIds, actor, output: receipt } };
+}
+
+function validDeliverable(value) {
+  return typeof value?.name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,61}\.md$/.test(value.name) &&
+    typeof value.path === 'string' && value.path.endsWith('.md') && value.path.length <= 260 &&
+    Array.isArray(value.headings) && value.headings.length > 0 && value.headings.length <= 6 &&
+    value.headings.every((s) => typeof s === 'string' && s.trim() && s.length <= 120) &&
+    Array.isArray(value.requiredText) && value.requiredText.length > 0 && value.requiredText.length <= 12 &&
+    value.requiredText.every((s) => typeof s === 'string' && s.trim() && s.length <= 300);
 }
 
 async function getArtifacts(id) {
@@ -180,10 +210,16 @@ async function serve(req, res, allowOperator) {
       if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) {
         return json(res, 400, { error: 'Provide a goal up to 8,000 characters.' });
       }
+      const deliverable = body.deliverable;
+      if (deliverable !== undefined && (!process.env.GITHUB_GATEWAY_URL || !validDeliverable(deliverable))) {
+        return json(res, 400, { error: 'Provide a valid Markdown deliverable and a configured GitHub connector.' });
+      }
       if (running) return json(res, 409, { error: 'A run is already active.' });
       running = true;
       const run = { id: randomUUID(), goal: goal.trim(), status: 'running', startedAt: now(),
-        provider: provider.name, finishedAt: null, result: null, nodes: [], events: [] };
+        provider: provider.name, finishedAt: null, result: null, nodes: [], events: [],
+        ...(deliverable && { deliverable: { name: deliverable.name, path: deliverable.path,
+          headings: deliverable.headings, requiredText: deliverable.requiredText } }) };
       persist(run);
       void execute(run).catch((error) => { running = false; console.error(error.message); });
       return json(res, 202, { id: run.id, status: run.status });
