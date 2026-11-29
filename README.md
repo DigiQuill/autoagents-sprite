@@ -54,7 +54,7 @@ Solid arrows within the tree show work assigned downward. Each child sends its r
 - **Delegation.** Each child gets a narrower objective, an expected result, and a work budget. The scheduler runs independent branches in parallel and queues more work as execution slots open.
 - **Tools.** The initial tool set reads a configured GitHub repository or a Fly.io application count through a native Sprites connector. It saves workspace artifacts and verifies their contents and hashes. The model backend can use Codex, an OpenAI-compatible Sprites model connector, or Ollama on the same Sprite.
 - **State.** The service records the agent tree, decisions, tool receipts, and results in SQLite on persistent storage. An interrupted run retains its records and files for inspection. On Sprites, a task hold keeps compute active during a background run.
-- **Review.** The owner can publish a completed run to the read-only review page after reviewing its contents. The operator API requires a bearer token.
+- **Review.** The owner can publish a completed run to the read-only review page after reviewing its contents. The operator API is bound to the Sprite’s loopback interface and requires a bearer token.
 
 ## Run on a Sprite
 

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const [command, value, flag] = process.argv.slice(2);
-const origin = process.env.AUTOAGENTS_ORIGIN || 'http://127.0.0.1:' + (process.env.PORT || 8080);
+const origin = process.env.AUTOAGENTS_ORIGIN || 'http://127.0.0.1:' + (process.env.OPERATOR_PORT || 8081);
 const token = process.env.OPERATOR_TOKEN;
 if (!token) throw new Error('Set OPERATOR_TOKEN in the operator environment.');
 

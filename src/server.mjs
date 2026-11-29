@@ -10,6 +10,8 @@ import { createTools } from './tools.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
 const port = Number(process.env.PORT || 8080);
+const operatorPort = Number(process.env.OPERATOR_PORT || 8081);
+if (operatorPort === port) throw new Error('OPERATOR_PORT must differ from PORT.');
 const operatorToken = process.env.OPERATOR_TOKEN;
 if (typeof operatorToken !== 'string' || operatorToken.length < 24) {
   throw new Error('OPERATOR_TOKEN must be at least 24 characters.');
@@ -140,7 +142,7 @@ async function getArtifacts(id) {
     })));
 }
 
-const server = createServer(async (req, res) => {
+async function serve(req, res, allowOperator) {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
     const method = req.method;
@@ -156,7 +158,7 @@ const server = createServer(async (req, res) => {
         return json(res, 200, { run: saved ? JSON.parse(saved.payload) : null });
       }
     }
-    if (!path.startsWith('/api/runs')) return json(res, 404, { error: 'Route not found.' });
+    if (!allowOperator || !path.startsWith('/api/runs')) return json(res, 404, { error: 'Route not found.' });
     if (!timingSafeEqual(hash(req.headers.authorization || ''), operatorDigest)) {
       return json(res, 401, { error: 'Operator authentication required.' });
     }
@@ -199,8 +201,11 @@ const server = createServer(async (req, res) => {
     if (!res.headersSent && !res.destroyed) return json(res, 500, { error: 'The request could not be completed.' });
     res.destroy();
   }
-});
+}
 
-server.listen(port, process.env.BIND_ADDRESS || '0.0.0.0', () => {
-  console.log('AutoAgents listening on port ' + port);
+createServer((req, res) => serve(req, res, false)).listen(port, process.env.BIND_ADDRESS || '0.0.0.0', () => {
+  console.log('AutoAgents review listening on port ' + port);
+});
+createServer((req, res) => serve(req, res, true)).listen(operatorPort, '127.0.0.1', () => {
+  console.log('AutoAgents operator listening on loopback port ' + operatorPort);
 });
