@@ -20,6 +20,23 @@ let frame = null;
 let fetching = false;
 let refreshTimer;
 let stream;
+const runSelectionKey = "axis:watch-run";
+let privateRunId = null;
+try {
+  const selected = sessionStorage.getItem(runSelectionKey);
+  if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(selected ?? "")) privateRunId = selected;
+} catch {
+  // The public tree remains available when browser session storage is blocked.
+}
+
+function runUrl(path) {
+  return privateRunId ? path + "?run=" + encodeURIComponent(privateRunId) : path;
+}
+
+function runLabel(mode) {
+  if (privateRunId) return mode === "live" ? "Your live run" : "Your saved run";
+  return mode === "live" ? "Live run" : "Recorded run";
+}
 
 function nodeState(node) {
   if (completeStates.has(node.status)) return "complete";
@@ -102,7 +119,7 @@ function stageDetail(name, value) {
 function renderStages(run, events, mode, published) {
   const specialists = state.nodes.filter((node) => node.parentId);
   const levels = Math.max(0, ...specialists.map((node) => Number(node.depth) || 0));
-  ui["workflow-source"].textContent = mode === "live" ? "Live run" : run ? "Recorded run" : "Waiting for run data";
+  ui["workflow-source"].textContent = run ? runLabel(mode) : "Waiting for run data";
   ui["stage-plan"].textContent = specialists.length
     ? countLabel(specialists.length, "delegated agent")
     : "No assignments recorded";
@@ -342,12 +359,13 @@ function showRun(run, mode, published) {
   ui["graph-event"].textContent = latestEvent(events, nodes)
     || (live ? "Waiting for the first agent event" : "Stored agent assignments");
   ui["graph-event"].title = ui["graph-event"].textContent;
-  ui["graph-goal"].textContent = text(run.goal);
+  const goal = text(run.goal);
+  ui["graph-goal"].textContent = goal.length > 160 ? goal.slice(0, 157).trimEnd() + "…" : goal;
   ui["graph-goal"].hidden = !run.goal;
   ui["empty-graph"].hidden = nodes.length > 0;
   ui["empty-copy"].textContent = live ? "Waiting for agents" : "No saved agents";
   setGraphStatus(errorStates.has(run.status) ? "error" : mode,
-    errorStates.has(run.status) ? "Run stopped" : live ? "Live run" : "Recorded run");
+    errorStates.has(run.status) ? "Run stopped" : runLabel(mode));
   renderStages(run, events, mode, published);
 
   if (topologyChanged || !sameRun) {
@@ -408,7 +426,7 @@ function closeStream() {
 
 function connectStream() {
   if (stream || !("EventSource" in window)) return;
-  stream = new EventSource("/api/studio/events");
+  stream = new EventSource(runUrl("/api/studio/events"));
   const update = (show, message) => {
     try {
       show(JSON.parse(message.data));
@@ -439,7 +457,14 @@ async function refresh() {
   clearTimeout(refreshTimer);
   fetching = true;
   try {
-    const response = await fetch("/api/studio", { cache: "no-store", signal: AbortSignal.timeout(4500) });
+    const options = () => ({ cache: "no-store", signal: AbortSignal.timeout(4500) });
+    let response = await fetch(runUrl("/api/studio"), options());
+    if (privateRunId && [401, 403, 404].includes(response.status)) {
+      privateRunId = null;
+      closeStream();
+      try { sessionStorage.removeItem(runSelectionKey); } catch {}
+      response = await fetch("/api/studio", options());
+    }
     if (!response.ok) throw new Error("Graph request failed");
     const snapshot = await response.json();
     if (stream?.readyState !== 1) showSnapshot(snapshot);
