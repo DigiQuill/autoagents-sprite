@@ -1,0 +1,100 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { runAgent } from '../src/engine.mjs';
+
+const finished = (summary, artifact) => ({ action: 'finish', summary, artifact });
+const delegate = (...assignments) => ({
+  action: 'delegate',
+  tasks: assignments.map((assignment) => ({ title: assignment, assignment })),
+});
+
+test('runs independent specialists concurrently, preserves nested tool evidence and returns one result', async () => {
+  let activeSpecialists = 0;
+  let peakSpecialists = 0;
+  const events = [];
+  const settled = await runAgent({
+    goal: 'Compare the test repository against an independent project constraint',
+    async complete({ messages, role, signal }) {
+      const assignment = messages[1].content;
+      if (role === 'coordinator') {
+        if (messages.length === 2) return delegate('Inspect repository', 'Check constraint');
+        assert.match(messages.at(-1).content, /Connector returned an issue/);
+        assert.match(messages.at(-1).content, /Constraint independently confirmed/);
+        return finished('Combined verified findings', 'The finished artifact');
+      }
+      if (messages.length === 2 && assignment !== 'Read one issue') {
+        activeSpecialists += 1;
+        peakSpecialists = Math.max(peakSpecialists, activeSpecialists);
+        await delay(20, null, { signal });
+        activeSpecialists -= 1;
+      }
+      if (assignment === 'Inspect repository') {
+        if (messages.length === 2) return delegate('Read one issue');
+        assert.match(messages.at(-1).content, /Connector returned an issue/);
+        return finished('Connector returned an issue');
+      }
+      if (assignment === 'Check constraint') return finished('Constraint independently confirmed');
+      if (messages.length === 2) return { action: 'tool', name: 'read_issue', input: { number: 4 } };
+      assert.match(messages.at(-1).content, /Example issue/);
+      return finished('Connector returned an issue');
+    },
+    tools: {
+      read_issue: {
+        description: 'Read an issue in the selected repository',
+        run(input, { node }) {
+          assert.equal(input.number, 4);
+          assert.equal(node.depth, 2);
+          return { title: 'Example issue', number: 4 };
+        },
+      },
+    },
+    onEvent(event) {
+      events.push(event);
+    },
+  });
+  assert.equal(peakSpecialists, 2);
+  assert.equal(settled.result.artifact, 'The finished artifact');
+  assert.equal(settled.nodes.length, 4);
+  assert.ok(settled.nodes.every((node) => node.status === 'completed'));
+  assert.equal(settled.nodes.find((node) => node.depth === 2).parentId,
+    settled.nodes.find((node) => node.title === 'Inspect repository').id);
+  assert.equal(events.find((event) => event.type === 'tool.finished').data.output.number, 4);
+  assert.deepEqual(events.map((event) => event.sequence), events.map((_, index) => index + 1));
+});
+
+test('denies excess delegation and unknown tools without calling them', async () => {
+  const decisions = [
+    delegate('This child is outside the limit'),
+    { action: 'tool', name: 'constructor', input: {} },
+    finished('Handled the constraints directly'),
+  ];
+  const settled = await runAgent({
+    goal: 'Respect the work budget',
+    limits: { maxDepth: 0 },
+    complete({ messages }) {
+      if (decisions.length === 2) assert.match(messages.at(-1).content, /delegation capacity/);
+      if (decisions.length === 1) assert.match(messages.at(-1).content, /Unknown or unavailable tool/);
+      return decisions.shift();
+    },
+  });
+  assert.equal(settled.nodes.length, 1);
+  assert.equal(settled.result.summary, 'Handled the constraints directly');
+});
+
+test('propagates cancellation and records a terminal coordinator state', async () => {
+  const controller = new AbortController();
+  const events = [];
+  await assert.rejects(runAgent({
+    goal: 'Cancel this run',
+    signal: controller.signal,
+    complete() {
+      controller.abort(new Error('Canceled in test'));
+      return new Promise(() => {});
+    },
+    onEvent(event) {
+      events.push(event);
+    },
+  }), /Canceled in test/);
+  assert.equal(events.at(-1).data.node.status, 'canceled');
+});

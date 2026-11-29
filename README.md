@@ -49,11 +49,31 @@ flowchart TD
 
 Solid arrows within the tree show work assigned downward. Each child sends its result and evidence back to its parent. Dotted lines show examples of tool access. Every agent, including the leaves shown here, can request child agents and use tools allowed for its task. The roles and number of branches are determined by the goal.
 
-## Runtime design
+## Runtime
 
 - **Delegation.** Each child gets a narrower objective, an expected result, and a work budget. The scheduler runs independent branches in parallel and queues more work as execution slots open.
-- **Tools.** Agents can inspect and edit files, run commands and tests, and call approved model and connector APIs. Tasks that edit code use separate Git worktrees. Verification can run against a clean checkout of the work.
-- **State.** The Sprite service records the agent tree, results, and checkpoints in SQLite on persistent storage. The runtime uses saved state to resume work and stream progress after a reconnect. The operator can send guidance to a branch or cancel it.
-- **Configuration.** Configure model selection, parallelism, work budgets, workspace paths, and the GitHub connector's permitted repositories. The service uses Fly's Tasks API to hold the Sprite awake during active background work.
+- **Tools.** The initial tool set reads a configured GitHub repository or a Fly.io application count through a native Sprites connector. It saves workspace artifacts and verifies their contents and hashes. The model backend can use Codex or an OpenAI-compatible Sprites model connector.
+- **State.** The service records the agent tree, decisions, tool receipts, and results in SQLite on persistent storage. An interrupted run retains its records and files for inspection. On Sprites, a task hold keeps compute active during a background run.
+- **Review.** The owner can publish a completed run to the read-only review page after reviewing its contents. The operator API requires a bearer token.
 
-This initial repository contains the architecture for the planned Sprite runtime.
+## Run on a Sprite
+
+Use Node 24 and copy the project to the Sprite. Create a private `.env` based on [`.env.example`](.env.example). Generate a unique operator token and authorize the model backend. Set the exact GitHub gateway URL and allowed repository, or configure the Fly.io Machines connector and set `FLY_ORG_SLUG`. Set `SPRITE_TASK_HOLD=1` on the hosted Sprite.
+
+```sh
+node --env-file=.env scripts/preflight.mjs
+sprite-env services create autoagents --cmd /bin/bash \
+  --args /home/sprite/autoagents/deploy/start-sprite.sh --http-port 8080
+```
+
+From the Sprite, start a run with a plain-text goal file. Inspect the complete run or publish it after checking the artifact and tool evidence.
+
+```sh
+npm run operator -- start /path/to/goal.txt
+npm run operator -- inspect RUN_ID --wait
+npm run operator -- publish RUN_ID
+```
+
+The Sprite URL serves the published review at `/review`. Configure who can reach the URL through Fly. The page renders the approved run from the service without granting operator access.
+
+`npm test` checks nested delegation, overlapping workers, tool limits, and cancellation against a deterministic provider fixture. The preflight script tests real provider and connector access from the target environment.

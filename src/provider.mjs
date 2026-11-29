@@ -1,0 +1,76 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export function gatewayUrl(raw, provider) {
+  const url = new URL(raw);
+  if (url.protocol !== 'https:' || url.hostname !== 'api.sprites.dev' ||
+      url.port || url.username || url.password || url.search || url.hash ||
+      !url.pathname.startsWith('/v1/gateway/' + provider + '/')) {
+    throw new Error('Use the registered Sprites ' + provider + ' gateway URL.');
+  }
+  return url;
+}
+
+async function runCodex(messages, signal, model) {
+  const directory = await mkdtemp(join(tmpdir(), 'autoagents-model-'));
+  const output = join(directory, 'output.json');
+  try {
+    const args = ['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only',
+      '--output-last-message', output];
+    if (model) args.push('--model', model);
+    args.push('-');
+    const argumentsText = JSON.stringify(messages);
+    await new Promise((resolve, reject) => {
+      const process = spawn('codex', args, { cwd: directory, stdio: ['pipe', 'ignore', 'pipe'], signal });
+      let diagnostics = '';
+      process.stderr.on('data', (chunk) => { diagnostics = (diagnostics + chunk).slice(-8000); });
+      process.stdin.on('error', () => {});
+      process.once('error', reject);
+      process.once('close', (code) => {
+        if (code === 0) return resolve();
+        const status = diagnostics.match(/(?:401|403|429|503|not logged in|login required|model .*not supported)/i)?.[0];
+        reject(new Error('Codex exited with code ' + code + (status ? ' (' + status + ')' : '.')));
+      });
+      process.stdin.end('Use the following conversation to produce only the requested JSON decision. ' +
+        'Do not use your own tools. The outer agent executes requested tools.\n' + argumentsText);
+    });
+    return await readFile(output, 'utf8');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+export function createProvider(env = process.env) {
+  const backend = env.MODEL_BACKEND || 'codex';
+  if (backend === 'codex') {
+    return { name: 'Codex', complete: ({ messages, signal }) => runCodex(messages, signal, env.CODEX_MODEL) };
+  }
+  if (backend !== 'gateway') throw new Error('MODEL_BACKEND must be codex or gateway.');
+  if (!env.MODEL_ID || !env.MODEL_GATEWAY_URL) throw new Error('Set MODEL_ID and MODEL_GATEWAY_URL.');
+  const url = new URL(env.MODEL_GATEWAY_URL);
+  const provider = url.pathname.split('/')[3];
+  if (!['openai', 'openrouter'].includes(provider)) throw new Error('Select the OpenAI or OpenRouter gateway.');
+  gatewayUrl(url, provider);
+  if (!url.pathname.endsWith('/chat/completions')) throw new Error('Set the full chat completions gateway URL.');
+  return {
+    name: provider + '/' + env.MODEL_ID,
+    async complete({ messages, signal }) {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: env.MODEL_ID,
+          messages,
+          response_format: { type: 'json_object' },
+        }),
+        signal,
+      });
+      if (!response.ok) throw new Error('Model gateway returned HTTP ' + response.status + '.');
+      const content = (await response.json()).choices?.[0]?.message?.content;
+      if (typeof content !== 'string' || !content.trim()) throw new Error('The model returned no decision.');
+      return content;
+    },
+  };
+}

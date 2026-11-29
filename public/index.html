@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f7f2">
+    <title>AutoAgents · Run Review</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="masthead-inner">
+        <a class="wordmark" href="/" aria-label="AutoAgents home">
+          <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>AutoAgents</span>
+        </a>
+        <p>Hacksgiving 2026</p>
+      </div>
+    </header>
+    <main class="shell">
+      <section id="notice" class="notice" aria-live="polite">
+        <h1 id="notice-title">Loading run review</h1>
+        <p id="notice-description">Checking for a published AutoAgents run.</p>
+        <button id="retry" class="button" type="button" hidden>Check again</button>
+      </section>
+      <article id="dashboard" hidden>
+        <header class="run-header">
+          <div class="run-heading">
+            <p class="kicker">Run review</p>
+            <h1 id="goal"></h1>
+          </div>
+          <dl class="run-meta">
+            <div><dt>Status</dt><dd id="status"></dd></div>
+            <div><dt>Started</dt><dd id="started"></dd></div>
+            <div><dt>Duration</dt><dd id="duration"></dd></div>
+            <div id="provider-row" hidden><dt>Model</dt><dd id="provider"></dd></div>
+          </dl>
+        </header>
+        <div class="workspace">
+          <section class="panel tree-panel" aria-labelledby="tree-heading">
+            <div class="panel-header">
+              <h2 id="tree-heading">Agent tree</h2>
+              <span id="node-count" class="count"></span>
+            </div>
+            <nav id="tree" aria-label="Agents in this run"></nav>
+          </section>
+          <section class="panel detail-panel" aria-labelledby="detail-heading">
+            <div class="panel-header">
+              <h2 id="detail-heading">Agent details</h2>
+              <span id="detail-status"></span>
+            </div>
+            <div id="detail" class="panel-content" aria-live="polite"></div>
+          </section>
+        </div>
+        <div class="workspace report">
+          <section class="panel" aria-labelledby="result-heading">
+            <div class="panel-header"><h2 id="result-heading">Final result</h2></div>
+            <div id="result" class="panel-content"></div>
+          </section>
+          <section class="panel" aria-labelledby="evidence-heading">
+            <div class="panel-header">
+              <h2 id="evidence-heading">Tool and verification evidence</h2>
+              <span id="evidence-count" class="count"></span>
+            </div>
+            <div id="evidence" class="panel-content"></div>
+          </section>
+        </div>
+        <section id="artifact-panel" class="panel artifact-panel" aria-labelledby="artifact-heading" hidden>
+          <div class="panel-header">
+            <h2 id="artifact-heading">Files saved by agents</h2>
+            <span id="artifact-count" class="count"></span>
+          </div>
+          <div id="artifact-list" class="panel-content"></div>
+        </section>
+        <footer class="run-footer">
+          <span>Published run · Read-only</span>
+          <code id="run-id"></code>
+        </footer>
+      </article>
+    </main>
+  </body>
+</html>
