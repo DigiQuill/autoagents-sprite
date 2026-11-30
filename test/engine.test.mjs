@@ -94,6 +94,26 @@ test('accepts a usable finish decision with a blank optional artifact', async ()
   assert.deepEqual(settled.result, { summary: 'The identifier is VIOLET-83.' });
 });
 
+test('shows the remaining attachment reads and prompts the agent to use acquired evidence', async () => {
+  const attachments = [{ id: 'a', name: 'directions.docx' }, { id: 'b', name: 'ledger.xlsx' }];
+  let turn = 0;
+  const settled = await runAgent({
+    goal: 'Read both attached files and summarize them', attachments,
+    tools: { read_attachment: { run: ({ id }) => ({ id, text: 'Evidence from ' + id }) } },
+    complete({ messages }) {
+      turn++;
+      if (turn === 1) return { action: 'tool', name: 'read_attachment', input: { id: 'a' } };
+      if (turn === 2) {
+        assert.match(messages.at(-1).content, /"unread":\[\{"id":"b","name":"ledger.xlsx"\}\]/);
+        return { action: 'tool', name: 'read_attachment', input: { id: 'b' } };
+      }
+      assert.match(messages.at(-1).content, /All attachments have been opened/);
+      return finished('Both sources reconciled');
+    },
+  });
+  assert.equal(settled.result.summary, 'Both sources reconciled');
+});
+
 test('denies excess delegation and unknown tools without calling them', async () => {
   const decisions = [
     delegate('This child is outside the limit'),

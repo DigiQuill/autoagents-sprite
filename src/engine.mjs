@@ -255,7 +255,7 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
     }
     const callId = randomUUID();
     await emit('tool.started', node, { callId, name: action.name });
-    let output, images;
+    let output, images, attachmentProgress;
     const requestedAt = performance.now();
     try {
       const value = await schedule(async () => {
@@ -267,6 +267,11 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
         const { images: visuals, ...result } = value;
         images = visuals;
         readAttachments.add(result.id);
+        if (requiresAllAttachments) {
+          const unread = attachments.filter(file => !readAttachments.has(file.id)).map(({ id, name }) => ({ id, name }));
+          attachmentProgress = unread.length ? { unread, next: 'Choose any unread attachment that your assignment needs.' }
+            : { unread, next: 'All attachments have been opened. Use the evidence already read to complete your assignment. Read more only to obtain evidence still missing.' };
+        }
         output = { callId, name: action.name, status: 'completed', output: compactToolResult(result) };
       } else {
         output = { callId, name: action.name, status: 'completed', output: compactToolResult(value) };
@@ -295,7 +300,7 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
         verifiedFiles.set(receipt.name, verified);
       }
     }
-    feedback(messages, 'Tool response', output, images);
+    feedback(messages, 'Tool response', attachmentProgress ? { ...output, attachmentProgress } : output, images);
   }
 
   async function execute(node) {
