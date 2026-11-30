@@ -208,6 +208,12 @@ body.axis-page {
   .axis-emblem { width: 32px; height: 32px; border-radius: 13px; }
   .axis-nav .axis-icon-button { width: 42px; }
 }
+@media (max-width: 350px) {
+  .axis-header .axis-header-inner { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .axis-header-inner > nav { justify-self: center; }
+  .axis-brand { padding: 5px; }
+  .axis-brand > span:last-child { display: none; }
+}
 @media (pointer: coarse) {
   .axis-icon-button, .axis-nav .axis-icon-button { min-width: 44px; min-height: 44px; }
 }
