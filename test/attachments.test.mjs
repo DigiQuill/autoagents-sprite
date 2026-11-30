@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createCanvas } from '@napi-rs/canvas';
 import { Document, Packer, Paragraph } from 'docx';
@@ -78,6 +79,16 @@ test('normalizes photos for the model and preserves quoted delimiters and empty 
   assert.equal(metadata.width, 1200);
   assert.deepEqual(table.preview.rows, [['', 'Title', 'Value'], ['', 'with\tseparator', '0']]);
   assert.match(table.sections[0].text, /with\\tseparator/);
+});
+
+test('PowerPoint upload reads slides in presentation order and ignores unreferenced parts', async () => {
+  const bytes = await readFile(new URL('./fixtures/reordered-slides.pptx', import.meta.url));
+  const [presentation] = await prepareAttachments([upload('agenda.pptx', bytes)]);
+  assert.deepEqual(presentation.sections, [
+    { label: 'Slide 1', text: 'Opening slide: introduce ORBIT-19 first.' },
+    { label: 'Slide 3', text: 'Closing slide: report SAPPHIRE-81 last.' },
+  ]);
+  assert.doesNotMatch(presentation.preview.text, /OBSOLETE-00/);
 });
 
 test('rejects corrupt and mislabeled content and validates attachment bounds', async () => {

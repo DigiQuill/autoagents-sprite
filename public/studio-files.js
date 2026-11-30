@@ -1,6 +1,7 @@
 const previewLimit = 18_000;
 const route = '/api/studio/files';
 const imageExtensions = new Set(['png', 'jpg', 'jpeg', 'webp']);
+const fileCards = new WeakMap();
 let pdfModule;
 
 function node(tag, className, text) {
@@ -354,11 +355,24 @@ function expandControl(card, file, source, kind, makePreview) {
   return button;
 }
 
-export function renderStudioFiles(container, files, { kind = 'artifact' } = {}) {
+export function renderStudioFiles(container, files, { kind = 'artifact', previous } = {}) {
   if (!Array.isArray(files)) return;
-  let first = true;
+  const reusable = new Map();
+  for (const card of previous?.children ?? []) {
+    const record = fileCards.get(card);
+    if (record?.kind === kind) reusable.set(record.key, card);
+  }
+  let first = !reusable.size;
   for (const file of files.slice(0, 32)) {
     if (typeof file?.name !== 'string' || !file.name.trim()) continue;
+    const key = JSON.stringify([file.name, file.url, file.downloadUrl, file.mime, file.bytes, file.sha256, file.preview, file.content]);
+    const existing = reusable.get(key);
+    if (existing) {
+      // A live snapshot may add files while the user is reading an existing preview.
+      container.append(existing);
+      reusable.delete(key);
+      continue;
+    }
     const extension = file.name.split('.').at(-1).toLowerCase();
     const source = privateUrl(file.url, kind);
     const mime = typeof file.mime === 'string' ? file.mime.split(';', 1)[0].toLowerCase() : '';
@@ -396,6 +410,7 @@ export function renderStudioFiles(container, files, { kind = 'artifact' } = {}) 
     card.append(summary, body);
     card.open = first;
     first = false;
+    fileCards.set(card, { key, kind });
     container.append(card);
   }
 }

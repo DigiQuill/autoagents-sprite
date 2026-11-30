@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { attachmentLimits, prepareAttachments } from './attachments.mjs';
 import { outputTypes, renderOutput } from './document-output.mjs';
 
@@ -9,6 +9,7 @@ export const maxArtifactTextBytes = 32_768;
 const maxArtifactBytes = 5 * 1024 * 1024;
 const officeDocuments = new Set(['pdf', 'docx', 'xlsx']);
 const legacyTextFiles = new Set(['md', 'txt', 'json']);
+const artifactWrites = new Map();
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const extension = (name) => extname(name).slice(1).toLowerCase();
 
@@ -81,17 +82,27 @@ export async function saveRunArtifact(workspace, name, content) {
   if (!rendered.bytes.length || rendered.bytes.length > maxArtifactBytes) throw new Error('The generated file exceeds 5 MiB.');
   const hash = sha256(rendered.bytes);
   const meta = { sha256: hash, preview: filePreview(rendered.preview) };
-  await mkdir(join(workspace, '.files'), { recursive: true, mode: 0o700 });
   const suffix = '.' + randomUUID() + '.tmp';
-  const path = join(workspace, name);
+  const path = resolve(workspace, name);
   const metadata = metaPath(workspace, name);
+  // Agents can save the same name in parallel. Commit each artifact with its own preview metadata.
+  const previous = artifactWrites.get(path);
+  const current = (previous ?? Promise.resolve()).catch(() => {}).then(async () => {
+    await mkdir(join(workspace, '.files'), { recursive: true, mode: 0o700 });
+    try {
+      await writeFile(path + suffix, rendered.bytes, { mode: 0o600 });
+      await writeFile(metadata + suffix, JSON.stringify(meta), { mode: 0o600 });
+      await rename(path + suffix, path);
+      await rename(metadata + suffix, metadata);
+    } finally {
+      await Promise.all([rm(path + suffix, { force: true }), rm(metadata + suffix, { force: true })]);
+    }
+  });
+  artifactWrites.set(path, current);
   try {
-    await writeFile(path + suffix, rendered.bytes, { mode: 0o600 });
-    await writeFile(metadata + suffix, JSON.stringify(meta), { mode: 0o600 });
-    await rename(path + suffix, path);
-    await rename(metadata + suffix, metadata);
+    await current;
   } finally {
-    await Promise.all([rm(path + suffix, { force: true }), rm(metadata + suffix, { force: true })]);
+    if (artifactWrites.get(path) === current) artifactWrites.delete(path);
   }
   return { name, bytes: rendered.bytes.length, sha256: hash };
 }

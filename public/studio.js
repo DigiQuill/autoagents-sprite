@@ -663,7 +663,9 @@ function renderInspector(nodes, visible, followsLatest) {
   const identity = JSON.stringify([state.tab, state.tab === 'event' ? state.event : state.run?.id]);
   const signature = JSON.stringify([identity, value]);
   if (signature === state.inspectorSignature) return;
-  const scroll = state.inspectorIdentity === identity ? panel.scrollTop : 0;
+  const previous = state.inspectorIdentity === identity ? panel : undefined;
+  const scroll = previous?.scrollTop ?? 0;
+  const focused = previous?.contains(document.activeElement) ? document.activeElement : null;
   state.inspectorSignature = signature;
   state.inspectorIdentity = identity;
   const body = document.createDocumentFragment();
@@ -719,7 +721,7 @@ function renderInspector(nodes, visible, followsLatest) {
   } else if (state.tab === 'sources') {
     if (attachments.length) {
       body.append(element('h3', '', 'Attachments'));
-      renderStudioFiles(body, attachments, { kind: 'input' });
+      renderStudioFiles(body, attachments, { kind: 'input', previous });
     }
     for (const source of sources) {
       const item = element('div', 'source-item');
@@ -736,11 +738,12 @@ function renderInspector(nodes, visible, followsLatest) {
     if (!sources.length && !attachments.length) noContent('Attachments and sources appear here when the run uses them.');
   } else {
     if (final) showResult(body, final);
-    renderStudioFiles(body, artifact);
+    renderStudioFiles(body, artifact, { previous });
     if (!body.childElementCount) noContent('The completed run’s deliverables appear here.');
   }
   panel.replaceChildren(body);
   panel.scrollTop = scroll;
+  if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
 }
 
 const eventColors = {

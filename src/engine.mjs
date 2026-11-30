@@ -137,11 +137,14 @@ function instructions(node, limits, toolList, requestedFiles, attachments) {
       ? 'Work on your assigned task only. Use the available evidence to finish once it answers that task. Delegate only distinct smaller tasks.'
       : 'For a goal with several independently verifiable parts, give specialists distinct parts. For a straightforward goal, complete it directly.',
     'Check the actual tool and child results against the assignment before finishing. Separate verified outcomes from any work still needed.',
+    'For calculations, identify what increases or decreases each total, keep quantities and units distinct, and recheck the arithmetic before reporting it.',
     'Use save_artifact for requested downloadable files. A finish response does not write files.',
     'Describe a file as verified only after verify_artifact returns a passing receipt for that file.',
     ...(!node.parentId && requestedFiles.length ? [
       'The goal explicitly requires each of these files: ' + JSON.stringify(requestedFiles) + '. Save every file with the exact name and complete contents. A child may save a required file.',
-      ...(requestedFiles.some(file => file.verify) ? ['Call verify_artifact on each file marked verify after saving it. Check the requested phrases and wait for a successful receipt.'] : []),
+      ...(requestedFiles.some(file => file.verify || file.requiredText?.length) ? [
+        'Call verify_artifact after saving each file that needs verification. Pass every requested requiredText string exactly and wait for a passing receipt.',
+      ] : []),
     ] : []),
     ...(attachments.length ? [
       'Attachments available to this run: ' + JSON.stringify(attachments),
@@ -174,7 +177,7 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
   let eventQueue = Promise.resolve();
   const expectedFiles = new Map(requestedFiles.map(file => [file.name, file]));
   const savedDigests = new Map();
-  const verifiedDigests = new Map();
+  const verifiedFiles = new Map();
   const readAttachments = new Set();
   const requiresAllAttachments = /\b(?:all|both|each|every)(?:\s+(?:of|the|provided|uploaded|attached|two|three|four|[2-4]))*\s+(?:files?|attachments?|documents?|images?|photos?)\b/i.test(objective);
 
@@ -279,9 +282,14 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
       const receipt = output.output;
       if (action.name === 'save_artifact' || action.name === 'save_source_sections') {
         savedDigests.set(receipt.name, receipt.sha256);
-        verifiedDigests.delete(receipt.name);
-      } else if (action.name === 'verify_artifact' && receipt.passed && receipt.sha256 === savedDigests.get(receipt.name)) {
-        verifiedDigests.set(receipt.name, receipt.sha256);
+        verifiedFiles.delete(receipt.name);
+      } else if (action.name === 'verify_artifact' && receipt.passed === true && receipt.sha256 &&
+          receipt.sha256 === savedDigests.get(receipt.name)) {
+        const verified = verifiedFiles.get(receipt.name) ?? { sha256: receipt.sha256, literals: new Set() };
+        if (Array.isArray(action.input.requiredText)) {
+          for (const literal of action.input.requiredText) verified.literals.add(literal);
+        }
+        verifiedFiles.set(receipt.name, verified);
       }
     }
     feedback(messages, 'Tool response', output, images);
@@ -351,12 +359,22 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
           }
           if (!node.parentId && requestedFiles.length) {
             const missing = requestedFiles.filter(({ name }) => !savedDigests.get(name)).map(({ name }) => name);
-            const unchecked = requestedFiles.filter(({ name, verify }) => verify && savedDigests.has(name) &&
-              verifiedDigests.get(name) !== savedDigests.get(name)).map(({ name }) => name);
+            const unchecked = [];
+            const remainingRequiredText = [];
+            for (const { name, verify, requiredText = [] } of requestedFiles) {
+              const sha256 = savedDigests.get(name);
+              if (!sha256 || (!verify && !requiredText.length)) continue;
+              const receipt = verifiedFiles.get(name);
+              const current = receipt?.sha256 === sha256;
+              const remaining = requiredText.filter(literal => !current || !receipt.literals.has(literal));
+              if (!current || remaining.length) unchecked.push(name);
+              if (remaining.length) remainingRequiredText.push({ name, requiredText: remaining });
+            }
             if (missing.length || unchecked.length) {
               feedback(messages, 'Completion check', {
                 ...(missing.length && { error: 'No successful save receipt exists for every requested file. Use save_artifact before finishing.', save: missing }),
                 ...(unchecked.length && { verify: unchecked, verificationError: 'The current file has no successful verification receipt. Use verify_artifact before finishing.' }),
+                ...(remainingRequiredText.length && { remainingRequiredText }),
               });
               continue;
             }

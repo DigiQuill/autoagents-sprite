@@ -326,7 +326,8 @@ export function createAgentInspector({ ui, reducedMotion, describe, eventOffset,
     const signature = valueText([node, parent?.title, children.map((child) => [child.id, child.title]), sources, attachments, artifacts, position]);
     if (contextSignature === signature) return;
     contextSignature = signature;
-    const priorLink = body.contains(document.activeElement) && document.activeElement.dataset.agentLink;
+    const focused = body.contains(document.activeElement) ? document.activeElement : null;
+    const priorLink = focused?.dataset.agentLink;
     const fragment = document.createDocumentFragment();
     const status = el('span', 'state', words(node.status));
     status.dataset.tone = tone(node.status);
@@ -348,14 +349,15 @@ export function createAgentInspector({ ui, reducedMotion, describe, eventOffset,
     if (links.size) fragment.append(el('h4', '', 'Sources'), ...links.values());
     if (attachments.length) {
       fragment.append(el('h4', '', 'Attachments read'));
-      renderStudioFiles(fragment, attachments, { kind: 'input' });
+      renderStudioFiles(fragment, attachments, { kind: 'input', previous: body });
     }
     if (artifacts.length) {
       fragment.append(el('h4', '', 'Files produced or verified'));
-      renderStudioFiles(fragment, artifacts);
+      renderStudioFiles(fragment, artifacts, { previous: body });
     }
     body.replaceChildren(fragment);
-    if (priorLink) body.querySelector(`[data-agent-link="${CSS.escape(priorLink)}"]`)?.focus({ preventScroll: true });
+    if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
+    else if (priorLink) body.querySelector(`[data-agent-link="${CSS.escape(priorLink)}"]`)?.focus({ preventScroll: true });
   }
 
   function renderDetails() {

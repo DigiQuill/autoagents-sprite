@@ -183,7 +183,7 @@ function officePart(extension, name) {
   switch (extension) {
     case 'docx': return /^word\/(?:document|footnotes|endnotes|header\d+|footer\d+)\.xml$/.test(name);
     case 'xlsx': return /^xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|worksheets\/[\w.-]+\.xml)$/.test(name);
-    case 'pptx': return /^ppt\/slides\/slide\d+\.xml$/.test(name);
+    case 'pptx': return /^ppt\/(?:presentation\.xml|_rels\/presentation\.xml\.rels|slides\/[\w.-]+\.xml)$/.test(name);
   }
 }
 
@@ -404,6 +404,43 @@ function sheetLocations(parts) {
   return { sheets, date1904 };
 }
 
+function presentationSlides(parts) {
+  const presentation = parts.get('ppt/presentation.xml');
+  const references = parts.get('ppt/_rels/presentation.xml.rels');
+  if (!presentation || !references) invalid('This PowerPoint file does not contain a readable presentation.');
+  const locations = new Map();
+  xml(references, { open(name, attributes) {
+    if (name !== 'Relationship' || !attributes.Type?.endsWith('/slide') ||
+        !attributes.Target || attributes.TargetMode === 'External') return;
+    const path = attributes.Target.startsWith('/') ? attributes.Target.slice(1) : posix.normalize('ppt/' + attributes.Target);
+    if (/^ppt\/slides\/[\w.-]+\.xml$/.test(path)) locations.set(attributes.Id, path);
+  } });
+  const slides = [];
+  xml(presentation, { open(name, attributes) {
+    if (name !== 'sldId') return;
+    const id = Object.entries(attributes).find(([key]) => key.endsWith(':id'))?.[1];
+    const source = parts.get(locations.get(id));
+    if (!source) invalid('Slide ' + (slides.length + 1) + ' is missing. Save a new copy of the presentation.');
+    slides.push({ label: 'Slide ' + (slides.length + 1), source });
+  } });
+  if (!slides.length) invalid('There are no readable slides in this presentation.');
+  return slides;
+}
+
+function wordSections(parts) {
+  if (!parts.has('word/document.xml')) invalid('This Word file does not contain a readable document.');
+  return [...parts].sort(([left], [right]) => {
+    if (left === 'word/document.xml') return -1;
+    if (right === 'word/document.xml') return 1;
+    return left.localeCompare(right, 'en', { numeric: true });
+  }).map(([path, source]) => {
+    const number = /(\d+)\.xml$/.exec(path)?.[1];
+    const kind = /\/(header|footer|footnotes|endnotes)/.exec(path)?.[1];
+    const label = kind ? kind.charAt(0).toUpperCase() + kind.slice(1) + (number ? ' ' + number : '') : 'Document';
+    return { label, source };
+  });
+}
+
 async function officeInput(buffer, extension) {
   const parts = await readOffice(buffer, extension);
   const sections = [];
@@ -422,18 +459,8 @@ async function officeInput(buffer, extension) {
       if (!preview && sheet.preview.length) preview = { kind: 'table', title: name, rows: sheet.preview };
     }
   } else {
-    if (extension === 'docx' && !parts.has('word/document.xml')) invalid('This Word file does not contain a readable document.');
-    if (extension === 'pptx' && !parts.size) invalid('There are no readable slides in this presentation.');
-    const sorted = [...parts].sort(([left], [right]) => {
-      if (left === 'word/document.xml') return -1;
-      if (right === 'word/document.xml') return 1;
-      return left.localeCompare(right, 'en', { numeric: true });
-    });
-    for (const [path, source] of sorted) {
-      const number = /(\d+)\.xml$/.exec(path)?.[1];
-      const kind = /\/(header|footer|footnotes|endnotes)/.exec(path)?.[1];
-      const label = extension === 'pptx' ? 'Slide ' + number
-        : kind ? kind.charAt(0).toUpperCase() + kind.slice(1) + (number ? ' ' + number : '') : 'Document';
+    const ordered = extension === 'pptx' ? presentationSlides(parts) : wordSections(parts);
+    for (const { label, source } of ordered) {
       const text = documentText(source);
       budget.total += text.length;
       checkTextLimit(budget.total);

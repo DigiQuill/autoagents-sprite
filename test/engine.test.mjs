@@ -131,6 +131,40 @@ test('withholds completion of a requested file until save and verification recei
   assert.equal(decisions.length, 0);
 });
 
+test('requires all requested literal checks on the current saved revision', async () => {
+  const name = 'readout.md';
+  const firstDigest = 'b'.repeat(64);
+  const secondDigest = 'c'.repeat(64);
+  const save = { action: 'tool', name: 'save_artifact', input: { name } };
+  const verify = (...requiredText) => ({
+    action: 'tool', name: 'verify_artifact', input: { name, requiredText },
+  });
+  const decisions = [
+    save, verify(), finished('Blank check'),
+    verify('Revenue: 420'), save, verify('Account: East'), finished('Stale check'),
+    verify('Revenue: 420'), finished('Both current checks passed'),
+  ];
+  let digest;
+  const result = await runAgent({
+    goal: 'Create and verify the readout',
+    requestedFiles: [{ name, verify: true, requiredText: ['Revenue: 420', 'Account: East'] }],
+    limits: { maxTurns: 9 },
+    complete({ messages }) {
+      if (decisions.length === 6) assert.match(messages.at(-1).content, /Revenue: 420.*Account: East/);
+      if (decisions.length === 2) assert.match(messages.at(-1).content, /Revenue: 420/);
+      return decisions.shift();
+    },
+    tools: {
+      save_artifact: { run: () => ({
+        name, sha256: (digest = digest ? secondDigest : firstDigest),
+      }) },
+      verify_artifact: { run: () => ({ name, sha256: digest, passed: true }) },
+    },
+  });
+  assert.equal(result.result.summary, 'Both current checks passed');
+  assert.equal(decisions.length, 0);
+});
+
 test('propagates cancellation and records a terminal coordinator state', async () => {
   const controller = new AbortController();
   const events = [];

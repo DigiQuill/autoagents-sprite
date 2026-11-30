@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const string = { type: 'string' };
 const decisionVariants = [
@@ -27,6 +28,30 @@ const decisionVariants = [
       required: ['action', 'summary'], additionalProperties: false,
     },
 ];
+
+const transientOllamaStatuses = new Set([408, 429, 500, 502, 503, 504]);
+
+async function requestOllama(options) {
+  let failure;
+  for (const wait of [0, 120, 350]) {
+    if (wait) await delay(wait, null, { signal: options.signal });
+    options.signal?.throwIfAborted();
+    let response;
+    try {
+      response = await fetch('http://127.0.0.1:11434/api/chat', options);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (!(error instanceof TypeError)) throw error;
+      failure = error;
+      continue;
+    }
+    if (response.ok) return response;
+    await response.body?.cancel().catch(() => {});
+    failure = new Error('Ollama returned HTTP ' + response.status + '.');
+    if (!transientOllamaStatuses.has(response.status)) throw failure;
+  }
+  throw failure;
+}
 
 export function gatewayUrl(raw, provider) {
   const url = new URL(raw);
@@ -85,7 +110,7 @@ export function createProvider(env = process.env) {
         const format = requiredAction === 'delegate'
           ? { type: 'object', ...decisionVariants[0] }
           : { type: 'object', oneOf: [...decisionVariants, ...toolVariants] };
-        const response = await fetch('http://127.0.0.1:11434/api/chat', {
+        const response = await requestOllama({
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -95,7 +120,6 @@ export function createProvider(env = process.env) {
           }),
           signal,
         });
-        if (!response.ok) throw new Error('Ollama returned HTTP ' + response.status + '.');
         const content = (await response.json()).message?.content;
         if (typeof content !== 'string' || !content.trim()) throw new Error('Ollama returned no decision.');
         return content;

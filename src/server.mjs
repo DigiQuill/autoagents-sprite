@@ -11,6 +11,7 @@ import { createSiteSessions } from './site-session.mjs';
 import { createTools } from './tools.mjs';
 import { prepareAttachments } from './attachments.mjs';
 import { artifactType, listRunArtifacts, maxUploadBodyBytes, readArtifact, readInput, storeRunInputs } from './run-files.mjs';
+import { requestedOutputs } from './requested-outputs.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
 const port = Number(process.env.PORT || 8080);
@@ -173,29 +174,6 @@ function startRun(goal, attributes = {}, id = randomUUID(), attachments = []) {
   if (run.studioVisible) studio.refresh();
   void execute(run, attachments).catch((error) => { running = false; console.error(error.message); });
   return run;
-}
-
-function requestedOutputs(goal) {
-  const pattern = /\b(?:save|export|write|create|generate|render|make)\s+(?:[^.!?\n]{0,150}?\b(?:as|to|named|called)\s+)?[`"']?([a-z0-9][a-z0-9._-]{0,61}\.[a-z0-9]{1,6})\b/gi;
-  const names = new Set();
-  for (const match of goal.matchAll(pattern)) {
-    if (!artifactType(match[1])) continue;
-    names.add(match[1]);
-    let after = goal.slice(match.index + match[0].length);
-    let next;
-    while ((next = after.match(/^[`"']?\s*(?:,\s*(?:and\s+)?|and\s+)[`"']?([a-z0-9][a-z0-9._-]{0,61}\.[a-z0-9]{1,6})\b/i)) && artifactType(next[1])) {
-      names.add(next[1]);
-      after = after.slice(next[0].length);
-    }
-  }
-  const clauses = goal.split(/(?<=[.!?])\s+|[\n;]/)
-    .filter(text => /\b(?:verify|check|confirm)\b/i.test(text)).map(text => text.toLowerCase());
-  const verifyAll = clauses.some(text => /\b(?:verify|check|confirm)\s+(?:all|both|each)(?:\s+(?:the|generated|output|requested))*\s+(?:files|artifacts|documents|exports|outputs)\b/.test(text));
-  const named = new Set([...names].filter(name => clauses.some(text => text.includes(name.toLowerCase()))));
-  const generic = clauses.some(text => /\b(?:file|artifact|contains?|includes?)\b/.test(text));
-  return [...names].slice(0, 8).map((name, index) => ({
-    name, verify: verifyAll || named.has(name) || (!named.size && index === 0 && generic),
-  }));
 }
 
 async function execute(run, attachments) {

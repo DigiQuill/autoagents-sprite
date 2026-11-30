@@ -7,6 +7,34 @@ const text = { type: 'string' };
 const texts = { type: 'array', items: text };
 const object = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
 
+function markdownSections(source) {
+  const headings = [];
+  let offset = 0;
+  let fence;
+  let comment = false;
+  for (const line of source.split('\n')) {
+    const start = offset;
+    offset += line.length + 1;
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+      continue;
+    }
+    if (comment || /^ {0,3}<!--/.test(line)) {
+      comment = !line.includes('-->');
+      continue;
+    }
+    if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
+      fence = marker[1];
+      continue;
+    }
+    const heading = /^ {0,3}(#{1,2})(?:[ \t]+(.*)|$)/.exec(line);
+    if (heading) headings.push({ start, level: heading[1].length, title: (heading[2] ?? '').replace(/(?:^|[ \t]+)#+[ \t]*$/, '').trim() });
+  }
+  return headings.flatMap(({ start, level, title }, index) =>
+    level === 2 && title ? [{ title, content: source.slice(start, headings[index + 1]?.start).trim() }] : []);
+}
+
 export function createTools(workspace, env = process.env, { attachments = [], visualInput = false } = {}) {
   const sources = new Map();
   function save({ name, content }) {
@@ -19,7 +47,7 @@ export function createTools(workspace, env = process.env, { attachments = [], vi
       run: save,
     },
     verify_artifact: {
-      description: 'Reopen a saved file, check its SHA-256 and required text, and return the extracted text. Input {"name":"report.pdf","requiredText":["literal phrase"]}.',
+      description: 'Reopen a saved file, check its SHA-256 and required text, and return the extracted text. PDF line wraps count as spaces. Input {"name":"report.pdf","requiredText":["literal phrase"]}.',
       inputSchema: object({ name: text, requiredText: texts }, ['name', 'requiredText']),
       async run({ name, requiredText = [] }) {
         if (!artifactType(name) || !Array.isArray(requiredText) ||
@@ -28,7 +56,8 @@ export function createTools(workspace, env = process.env, { attachments = [], vi
         }
         const bytes = await readArtifact(workspace, name);
         const contents = await readArtifactText(name, bytes);
-        const missingText = requiredText.filter((text) => !contents.includes(text));
+        const unwrapped = name.toLowerCase().endsWith('.pdf') ? contents.replace(/[ \t]*\n[ \t]*/g, ' ') : undefined;
+        const missingText = requiredText.filter((text) => !contents.includes(text) && !unwrapped?.includes(text));
         return { name, bytes: bytes.length, sha256: artifactDigest(bytes), passed: bytes.length > 0 && !missingText.length,
           missingText, text: contents.slice(0, 4500) };
       },
@@ -108,13 +137,16 @@ export function createTools(workspace, env = process.env, { attachments = [], vi
       const response = await fetch(address, { signal, headers: { accept: 'application/vnd.github+json' } });
       if (!response.ok) throw new Error('GitHub connector returned HTTP ' + response.status + '.');
       const item = await response.json();
-      if (isIssue && typeof item.title === 'string') {
+      if (isIssue) {
+        if (typeof item.title !== 'string') throw new Error('GitHub did not return a readable issue.');
         return { connector: 'GitHub', repository, issue, title: item.title, url: item.html_url,
           text: String(item.body || '').slice(0, maxChars) };
       }
       if (item.encoding !== 'base64' || typeof item.content !== 'string') throw new Error('Select a text file.');
-      const sourceText = Buffer.from(item.content, 'base64').toString('utf8').replace(/\r\n/g, '\n');
-      sources.set(path, { text: sourceText.slice(0, 30_000), url: item.html_url, sha: item.sha });
+      const sourceBytes = Buffer.from(item.content, 'base64');
+      if (sourceBytes.length > 1_048_576) throw new Error('Choose a GitHub text file up to 1 MiB.');
+      const sourceText = sourceBytes.toString('utf8').replace(/\r\n?/g, '\n');
+      sources.set(path, { text: sourceText, url: item.html_url, sha: item.sha });
       return { connector: 'GitHub', repository, path, url: item.html_url, sha: item.sha,
         text: sourceText.slice(0, maxChars) };
     },
@@ -129,11 +161,11 @@ export function createTools(workspace, env = process.env, { attachments = [], vi
           headings.some((heading) => typeof heading !== 'string' || !heading.trim() || heading.length > 120)) {
         throw new Error('Choose one to six exact section titles.');
       }
-      const sections = [...source.text.matchAll(/^## (.+)$/gm)];
+      const sections = markdownSections(source.text);
       const chosen = headings.map((heading) => {
-        const index = sections.findIndex((match) => match[1].trim().toLowerCase() === heading.trim().toLowerCase());
-        if (index < 0) throw new Error('Section not present in source: ' + heading);
-        return source.text.slice(sections[index].index, sections[index + 1]?.index).trim();
+        const section = sections.find(({ title }) => title.toLowerCase() === heading.trim().toLowerCase());
+        if (!section) throw new Error('Section not present in source: ' + heading);
+        return section.content;
       });
       const content = '# ' + repository + ' quick reference\n\n' + chosen.join('\n\n') +
         '\n\nSource: ' + source.url + '\n\nSource blob: `' + source.sha + '`\n';
