@@ -317,12 +317,14 @@ export function createAxisSpace({ mount, labels, onSelect, onZoom = () => {}, on
     const rawY = anchor + Math.max(14, pixelRadius) + 7;
     const boxWidth = Math.min(width - 12, view.labelWidth ?? 140);
     const x = THREE.MathUtils.clamp(center, boxWidth / 2 + 6, width - boxWidth / 2 - 6);
-    let y = Math.min(height - 40, rawY);
+    // Keep projected labels above the coordinate key in the narrow viewport.
+    const labelFloor = height - (width < 480 ? 66 : 40);
+    let y = Math.min(labelFloor, rawY);
     for (const entry of reservations) {
       if (Math.abs(entry.x - x) < (entry.width + boxWidth) / 2 + 7 && Math.abs(entry.y - y) < 37) {
         const above = anchor - Math.max(16, pixelRadius) - 44;
         y = above > 13 && !reservations.some(other => Math.abs(other.x - x) < (other.width + boxWidth) / 2 + 7
-          && Math.abs(other.y - above) < 37) ? above : Math.min(height - 38, y + 39);
+          && Math.abs(other.y - above) < 37) ? above : Math.min(labelFloor, y + 39);
       }
     }
     reservations.push({ x, y, width: boxWidth });
