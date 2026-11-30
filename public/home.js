@@ -140,7 +140,7 @@ function phaseFor(node, event, nodes) {
       return returned ? phase("returning", "Results received") : phase("delegated", "Delegating work");
     }
     case "node.decision": return event.data?.action === "delegate"
-      ? phase("delegated", "Assigning specialists") : phase("working", "Working");
+      ? phase("working", "Preparing assignments") : phase("working", "Working");
     case "tool.running": return phase(/verif|check/i.test(tool) ? "checking" : "tool", tool ? "Using " + tool : "Using a tool");
     case "tool.finished": return event.data?.output?.passed ? phase("verified", "Verified") : phase("returning", "Tool result received");
     default: return phase("working", "Working");
@@ -321,7 +321,7 @@ function buildReplay(events) {
   if (beats.length < 2 || !beats.some((beat) => beat.events.some((event) => event.data?.node?.id))) return null;
 
   const holds = beats.map((beat, index) => {
-    if (index === 0) return { minimum: 1450, extra: 0 };
+    if (index === 0) return { minimum: 1950, extra: 0 };
     if (index === beats.length - 1) return { minimum: 1550, extra: 0 };
     const launch = beat.events.some((event) => event.type === "node.delegated");
     const verified = beat.events.some((event) => event.data?.output?.passed === true);
