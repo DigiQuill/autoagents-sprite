@@ -143,8 +143,12 @@ function instructions(node, limits, toolList, requestedFiles, attachments) {
     'For calculations, identify what increases or decreases each total, keep quantities and units distinct, and recheck the arithmetic before reporting it.',
     'Use save_artifact for requested downloadable files. A finish response does not write files.',
     'Describe a file as verified only after verify_artifact returns a passing receipt for that file.',
+    'A passing text check confirms only the requested literal strings. Review the reopened contents for factual errors and conflicting values before finishing. Fix and recheck the saved file if any appear.',
     ...(!node.parentId && requestedFiles.length ? [
       'The goal explicitly requires each of these files: ' + JSON.stringify(requestedFiles) + '. Save every file with the exact name and complete contents. A child may save a required file.',
+      ...(requestedFiles.length > 1 ? [
+        'Settle shared facts and calculations before writing the files. Use the same confirmed values across related outputs. Give one number for each total and remove provisional figures before saving.',
+      ] : []),
       ...(requestedFiles.some(file => file.verify || file.requiredText?.length) ? [
         'Call verify_artifact after saving each file that needs verification. Pass every requested requiredText string exactly and wait for a passing receipt.',
       ] : []),

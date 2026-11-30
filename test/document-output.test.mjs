@@ -50,6 +50,34 @@ test('PDF exports contain searchable Unicode across multiple pages', async () =>
   }
 });
 
+test('PDF exports keep mixed Chinese, Japanese, Korean, Greek and Cyrillic text searchable', async () => {
+  Object.assign(globalThis, { DOMMatrix, ImageData, Path2D });
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const { bytes } = await renderOutput('language-report.pdf', [
+    '# 中文報告, 日本語, 한국어', '',
+    'Café Español Ελληνικά Україна 中文 日本語 한국어.', '',
+    '| 言語 | Report |', '| --- | --- |', '| 臺灣 こんにちは 한글 | Example 𠮷 |', '',
+    '```', 'const name = "한글";', '```', '',
+    '*Reference: LANTERN-62*; \\*literal\\*; `*wildcard*`; 2 * 3 * 4.',
+  ].join('\n'));
+  const loading = getDocument({ data: Uint8Array.from(bytes), useSystemFonts: false });
+  try {
+    const pdf = await loading.promise;
+    const page = await pdf.getPage(1);
+    const contents = (await page.getTextContent()).items.map(item => item.str).join(' ').normalize('NFC');
+    assert.match(contents, /中文報告, 日本語, 한국어/);
+    assert.match(contents, /Café Español Ελληνικά Україна 中文 日本語 한국어/);
+    assert.match(contents, /臺灣 こんにちは 한글/);
+    assert.match(contents, /Example 𠮷/);
+    assert.match(contents, /const name = "한글"/);
+    assert.match(contents, /Reference: LANTERN-62;/);
+    assert.match(contents, /\*literal\*; \*wildcard\*; 2 \* 3 \* 4/);
+    assert.doesNotMatch(contents, /\u0000|\ufffd/);
+  } finally {
+    await loading.destroy();
+  }
+});
+
 test('Word exports are OOXML with readable headings and plain Unicode text', async () => {
   const { bytes, preview } = await renderOutput('report.docx', '# Project brief\n\n- Résumé **approved**');
   assert.equal(preview.kind, 'document');

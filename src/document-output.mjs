@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'csv-parse/sync';
 import {
   AlignmentType, BorderStyle, Document, HeadingLevel, Packer, Paragraph, ShadingType,
@@ -37,8 +38,8 @@ function cleanDocumentText(content) {
 
 function plainInline(text) {
   return text.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, '$1 ($2)')
-    .replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, (_, stars, underscores) => stars ?? underscores)
-    .replace(/\x60([^\x60\n]+)\x60/g, '$1');
+    .replace(/\\\*|`([^`\n]+)`|\*\*([^*\n]+)\*\*|__([^_\n]+)__|(?<![\p{L}\p{N}*])\*(?![\s*])((?:\\\*|[^*\n])+?)(?<!\s)\*(?!\*)/gu,
+      (_, code, stars, underscores, emphasis) => code ?? (stars ?? underscores ?? emphasis ?? '*').replaceAll('\\*', '*'));
 }
 
 function pipeCells(line = '') {
@@ -131,6 +132,13 @@ function pdfFont(filename) {
   return require.resolve('dejavu-fonts-ttf/ttf/' + filename);
 }
 
+const cjkCharacters = /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}]/u;
+const cjkFontPath = fileURLToPath(new URL('./fonts/AxisCJKSans-Regular.ttf', import.meta.url));
+
+function pdfTextFont(text, style) {
+  return cjkCharacters.test(text) ? 'CJK' : style;
+}
+
 function columnProportions({ rows, align }) {
   const weights = align.map((_, index) => Math.max(6, ...rows.slice(0, 50).map(row => Math.min(38, row[index].length))));
   const total = weights.reduce((sum, value) => sum + value, 0);
@@ -163,20 +171,21 @@ function writePdfTable(document, table) {
   const padding = table.align.length > 7 ? 4 : 7;
   const fontSize = table.align.length > 7 ? 8 : 9.5;
   const maxHeight = document.page.contentHeight;
-  const measureCell = (text, column) => document.heightOfString(text, { width: widths[column] - padding * 2, lineGap: 2 });
   const rows = table.rows.flatMap((row, index) => {
     const header = index === 0;
-    document.font(header ? 'Heading' : 'Body').fontSize(fontSize);
+    const fonts = row.map(cell => pdfTextFont(cell, header ? 'Heading' : 'Body'));
+    const measureCell = (text, column) => document.font(fonts[column]).fontSize(fontSize)
+      .heightOfString(text, { width: widths[column] - padding * 2, lineGap: 2 });
     const parts = row.map((cell, column) =>
       splitPdfCell(cell, text => measureCell(text, column), maxHeight * (header ? .20 : .65)));
     return Array.from({ length: Math.max(...parts.map(cell => cell.length)) }, (_, part) => {
       const texts = parts.map(cell => cell[part] ?? '');
       return {
         height: Math.max(...texts.map(measureCell)) + padding * 2,
-        cells: texts.map(text => ({
+        cells: texts.map((text, column) => ({
           text,
           type: header ? 'TH' : 'TD',
-          font: { src: header ? 'Heading' : 'Body', size: fontSize },
+          font: { src: fonts[column], size: fontSize },
           backgroundColor: header ? accent : index % 2 === 0 ? '#f0f4fa' : '#ffffff',
           textColor: header ? '#ffffff' : ink,
         })),
@@ -210,20 +219,22 @@ function createPdf(content) {
       document.registerFont('Body', pdfFont('DejaVuSans.ttf'));
       document.registerFont('Heading', pdfFont('DejaVuSans-Bold.ttf'));
       document.registerFont('Code', pdfFont('DejaVuSansMono.ttf'));
+      document.registerFont('CJK', cjkFontPath);
       for (const block of blocks(content)) {
         if (block.type === 'table') {
           writePdfTable(document, block);
         } else if (block.type === 'heading') {
           const size = [24, 17, 14, 12, 11, 11][block.level];
-          document.font('Heading').fontSize(size).fillColor(accent);
+          document.font(pdfTextFont(block.text, 'Heading')).fontSize(size).fillColor(accent);
           const height = document.heightOfString(block.text) + 22;
           if (document.y + height > document.page.height - document.page.margins.bottom) document.addPage();
           document.text(block.text, { paragraphGap: 7 });
         } else if (block.type === 'code') {
-          document.font('Code').fontSize(9).fillColor(ink);
-          document.text(block.lines.join('\n'), { lineGap: 3, paragraphGap: 8 });
+          const text = block.lines.join('\n');
+          document.font(pdfTextFont(text, 'Code')).fontSize(9).fillColor(ink);
+          document.text(text, { lineGap: 3, paragraphGap: 8 });
         } else {
-          document.font('Body').fontSize(10.5).fillColor(ink);
+          document.font(pdfTextFont(block.text ?? '', 'Body')).fontSize(10.5).fillColor(ink);
           if (block.type === 'break') document.moveDown(.36);
           else if (block.type === 'bullet') document.text('•   ' + block.text, { indent: 10, lineGap: 3 });
           else document.text(block.text, { lineGap: 3, paragraphGap: 3 });
