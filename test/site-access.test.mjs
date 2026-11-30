@@ -177,12 +177,16 @@ test('private Studio uploads reach the model and return downloadable verified do
       if (turn > 1 && !messages.some(message => message.images?.[0]?.startsWith('/9j/'))) {
         throw new Error('Photo did not reach the model with the Ollama images protocol');
       }
+      if (turn === 6 && !history.includes('No successful save receipt exists for every requested file')) {
+        throw new Error('The model was not told it needed the missing spreadsheet');
+      }
       const decisions = [
         tool('read_attachment', {id:'file-1',section:1}),
         tool('read_attachment', {id:'file-2',section:1}),
         tool('save_artifact', {name:'report.pdf',content:'# Results\\nInventory marker 17'}),
         tool('verify_artifact', {name:'report.pdf',requiredText:['Inventory marker 17']}),
         tool('save_artifact', {name:'report.docx',content:'# Results\\nInventory marker 17'}),
+        {action:'finish',summary:'Attempt to finish early.'},
         tool('save_artifact', {name:'report.xlsx',content:'Item,Count\\nInventory,17'}),
         {action:'finish',summary:'Documents complete.'},
       ];
@@ -203,7 +207,7 @@ test('private Studio uploads reach the model and return downloadable verified do
   assert.equal((await compose(request, { attachments })).status, 401);
   assert.equal((await compose(request, { attachments: [{ name: 'bad.pdf', content: 'YmFk' }] }, cookie)).status, 400);
   const start = await compose(request, {
-    goal: 'Read the attached files. Save a report as report.pdf. Verify the file contains the inventory marker and then provide the other requested formats.',
+    goal: 'Read the attached files. Save reports as report.pdf, report.docx, and report.xlsx. Verify report.pdf contains the inventory marker.',
     attachments,
   }, cookie);
   assert.equal(start.status, 202);

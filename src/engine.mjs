@@ -123,7 +123,7 @@ function createScheduler(capacity) {
   };
 }
 
-function instructions(node, limits, toolList, requestedFile, attachments) {
+function instructions(node, limits, toolList, requestedFiles, attachments) {
   return [
     node.parentId ? 'You are an AutoAgents specialist.' : 'You are the AutoAgents master agent.',
     'Complete your assignment with useful work and evidence.',
@@ -137,9 +137,10 @@ function instructions(node, limits, toolList, requestedFile, attachments) {
       ? 'Work on your assigned task only. Use the available evidence to finish once it answers that task. Delegate only distinct smaller tasks.'
       : 'For a goal with several independently verifiable parts, give specialists distinct parts. For a straightforward goal, complete it directly.',
     'Check the actual tool and child results against the assignment before finishing. Separate verified outcomes from any work still needed.',
-    ...(!node.parentId && requestedFile ? [
-      'The goal explicitly requests a file named ' + requestedFile.name + '. A finish response does not write files. Call save_artifact with the requested filename and complete contents unless a child already has a successful save receipt.',
-      ...(requestedFile.verify ? ['Call verify_artifact on that file after saving it. Pass any literal phrases the goal requires, and wait for a successful verification receipt before finishing.'] : []),
+    'Use save_artifact for requested downloadable files. A finish response does not write files.',
+    ...(!node.parentId && requestedFiles.length ? [
+      'The goal explicitly requires each of these files: ' + JSON.stringify(requestedFiles) + '. Save every file with the exact name and complete contents. A child may save a required file.',
+      ...(requestedFiles.some(file => file.verify) ? ['Call verify_artifact on each file marked verify after saving it. Check the requested phrases and wait for a successful receipt.'] : []),
     ] : []),
     ...(attachments.length ? [
       'Attachments available to this run: ' + JSON.stringify(attachments),
@@ -154,7 +155,8 @@ function instructions(node, limits, toolList, requestedFile, attachments) {
   ].join('\n');
 }
 
-export async function runAgent({ goal, complete, tools = {}, onEvent = () => {}, limits, signal, requestedFile, attachments = [] }) {
+export async function runAgent({ goal, complete, tools = {}, onEvent = () => {}, limits, signal,
+  requestedFile, requestedFiles = requestedFile ? [requestedFile] : [], attachments = [] }) {
   const objective = requiredText(goal, 8_000, 'Goal');
   if (typeof complete !== 'function') throw new TypeError('A model completion function is required');
   const config = getLimits(limits);
@@ -169,9 +171,11 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
   const nodes = [];
   let sequence = 0;
   let eventQueue = Promise.resolve();
-  let savedDigest;
-  let verifiedDigest;
+  const expectedFiles = new Map(requestedFiles.map(file => [file.name, file]));
+  const savedDigests = new Map();
+  const verifiedDigests = new Map();
   const readAttachments = new Set();
+  const requiresAllAttachments = /\b(?:all|both|each|every)(?:\s+(?:of|the|provided|uploaded|attached|two|three|four|[2-4]))*\s+(?:files?|attachments?|documents?|images?|photos?)\b/i.test(objective);
 
   function emit(type, node, data = {}) {
     const event = {
@@ -270,13 +274,13 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
       journal.output = metadata;
     }
     await emit('tool.finished', node, journal);
-    if (requestedFile && output.status === 'completed' && output.output?.name === requestedFile.name) {
+    if (output.status === 'completed' && expectedFiles.has(output.output?.name)) {
       const receipt = output.output;
       if (action.name === 'save_artifact' || action.name === 'save_source_sections') {
-        savedDigest = receipt.sha256;
-        verifiedDigest = undefined;
-      } else if (action.name === 'verify_artifact' && receipt.passed && receipt.sha256 === savedDigest) {
-        verifiedDigest = receipt.sha256;
+        savedDigests.set(receipt.name, receipt.sha256);
+        verifiedDigests.delete(receipt.name);
+      } else if (action.name === 'verify_artifact' && receipt.passed && receipt.sha256 === savedDigests.get(receipt.name)) {
+        verifiedDigests.set(receipt.name, receipt.sha256);
       }
     }
     feedback(messages, 'Tool response', output, images);
@@ -284,7 +288,7 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
 
   async function execute(node) {
     const messages = [
-      { role: 'system', content: instructions(node, config, toolList, requestedFile, attachments) },
+      { role: 'system', content: instructions(node, config, toolList, requestedFiles, attachments) },
       { role: 'user', content: node.assignment },
     ];
     try {
@@ -303,7 +307,7 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
               messages: [...messages],
               role: node.parentId ? 'specialist' : 'coordinator',
               requiredAction: requireDelegation ? 'delegate' : undefined,
-              fileWork: attachments.length > 0 || Boolean(requestedFile),
+              fileWork: attachments.length > 0 || requestedFiles.length > 0,
               toolSchemas,
               signal: runSignal,
             }));
@@ -333,16 +337,28 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
           continue;
         }
         if (decision.action === 'finish') {
-          if (!node.parentId && attachments.length && !readAttachments.size) {
-            feedback(messages, 'Completion check', { error: 'Read at least one relevant attachment section before finishing.' });
-            continue;
+          if (!node.parentId && attachments.length) {
+            const unread = attachments.filter(({ id }) => !readAttachments.has(id));
+            if (!readAttachments.size || (requiresAllAttachments && unread.length)) {
+              feedback(messages, 'Completion check', {
+                error: requiresAllAttachments ? 'Read each requested attachment before finishing.'
+                  : 'Read at least one relevant attachment section before finishing.',
+                unread: unread.map(({ id, name }) => ({ id, name })),
+              });
+              continue;
+            }
           }
-          if (!node.parentId && requestedFile && (!savedDigest || (requestedFile.verify && verifiedDigest !== savedDigest))) {
-            feedback(messages, 'Completion check', { error: !savedDigest
-              ? 'No successful save receipt exists. Use save_artifact before finishing.'
-              : 'The current file has no successful verification receipt. Use verify_artifact before finishing.',
-            name: requestedFile.name });
-            continue;
+          if (!node.parentId && requestedFiles.length) {
+            const missing = requestedFiles.filter(({ name }) => !savedDigests.get(name)).map(({ name }) => name);
+            const unchecked = requestedFiles.filter(({ name, verify }) => verify && savedDigests.has(name) &&
+              verifiedDigests.get(name) !== savedDigests.get(name)).map(({ name }) => name);
+            if (missing.length || unchecked.length) {
+              feedback(messages, 'Completion check', {
+                ...(missing.length && { error: 'No successful save receipt exists for every requested file. Use save_artifact before finishing.', save: missing }),
+                ...(unchecked.length && { verify: unchecked, verificationError: 'The current file has no successful verification receipt. Use verify_artifact before finishing.' }),
+              });
+              continue;
+            }
           }
           const { summary, artifact } = decision;
           const result = { summary, ...(artifact ? { artifact } : {}) };

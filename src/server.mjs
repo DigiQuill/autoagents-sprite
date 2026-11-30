@@ -161,11 +161,27 @@ function startRun(goal, attributes = {}, id = randomUUID(), attachments = []) {
   return run;
 }
 
-function requestedOutput(goal) {
+function requestedOutputs(goal) {
   const pattern = /\b(?:save|export|write|create|generate|render|make)\s+(?:[^.!?\n]{0,150}?\b(?:as|to|named|called)\s+)?[`"']?([a-z0-9][a-z0-9._-]{0,61}\.[a-z0-9]{1,6})\b/gi;
-  const name = [...goal.matchAll(pattern)].find((match) => artifactType(match[1]))?.[1];
-  if (!name) return;
-  return { name, verify: /\b(?:verify|check|confirm)\b[^.!?\n]{0,150}\b(?:file|artifact|contains?|includes?)\b/i.test(goal) };
+  const names = new Set();
+  for (const match of goal.matchAll(pattern)) {
+    if (!artifactType(match[1])) continue;
+    names.add(match[1]);
+    let after = goal.slice(match.index + match[0].length);
+    let next;
+    while ((next = after.match(/^[`"']?\s*(?:,\s*(?:and\s+)?|and\s+)[`"']?([a-z0-9][a-z0-9._-]{0,61}\.[a-z0-9]{1,6})\b/i)) && artifactType(next[1])) {
+      names.add(next[1]);
+      after = after.slice(next[0].length);
+    }
+  }
+  const clauses = goal.split(/(?<=[.!?])\s+|[\n;]/)
+    .filter(text => /\b(?:verify|check|confirm)\b/i.test(text)).map(text => text.toLowerCase());
+  const verifyAll = clauses.some(text => /\b(?:verify|check|confirm)\s+(?:all|both|each)(?:\s+(?:the|generated|output|requested))*\s+(?:files|artifacts|documents|exports|outputs)\b/.test(text));
+  const named = new Set([...names].filter(name => clauses.some(text => text.includes(name.toLowerCase()))));
+  const generic = clauses.some(text => /\b(?:file|artifact|contains?|includes?)\b/.test(text));
+  return [...names].slice(0, 8).map((name, index) => ({
+    name, verify: verifyAll || named.has(name) || (!named.size && index === 0 && generic),
+  }));
 }
 
 async function execute(run, attachments) {
@@ -179,13 +195,13 @@ async function execute(run, attachments) {
       GITHUB_REF: process.env.GITHUB_REF,
     } : process.env;
     const tools = createTools(workspace(run.id), toolEnv, { attachments, visualInput: provider.visualInput });
-    const requestedFile = run.studioSession ? requestedOutput(run.goal) : undefined;
+    const requestedFiles = run.studioSession ? requestedOutputs(run.goal) : [];
     const result = await runAgent({
       goal: run.goal,
       complete: provider.complete,
       tools: run.deliverable ? { github_read: tools.github_read } : tools,
-      limits: run.studioSession ? { ...limits, minCompletedDepth: 0, ...(attachments.length || requestedFile ? { maxTurns: 15 } : {}) } : limits,
-      requestedFile,
+      limits: run.studioSession ? { ...limits, minCompletedDepth: 0, ...(attachments.length || requestedFiles.length ? { maxTurns: 15 } : {}) } : limits,
+      requestedFiles,
       attachments: attachments.map(({ id, name, sections, mime }) => ({ id, name, mime, sections: sections.length })),
       signal: controller.signal,
       async onEvent(event) {
