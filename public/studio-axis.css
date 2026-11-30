@@ -214,6 +214,7 @@ body {
   text-align: center;
   line-height: 1.2;
   pointer-events: auto;
+  touch-action: none;
 }
 #axis-labels .axis-label[data-root='true'] { background: #25264bed; border-width: 1px; }
 #axis-labels .axis-label:not([data-root='true'])::after {

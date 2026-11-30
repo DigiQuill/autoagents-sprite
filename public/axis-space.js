@@ -158,7 +158,7 @@ function labelFor(container, onSelect, node) {
   const status = document.createElement('span');
   status.className = 'axis-label-state';
   button.append(name, status);
-  button.addEventListener('click', () => onSelect(node.id));
+  button.addEventListener('click', event => onSelect(node.id, event));
   container.append(button);
   return { button, name, status };
 }
@@ -176,6 +176,7 @@ export function createAxisSpace({ mount, labels, onSelect, onZoom = () => {}, on
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   const canvas = renderer.domElement;
+  const stage = mount.parentElement;
   canvas.className = 'axis-canvas';
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', 'Agent space camera. Arrow keys orbit. Plus and minus zoom. Home fits all agents.');
@@ -228,6 +229,7 @@ export function createAxisSpace({ mount, labels, onSelect, onZoom = () => {}, on
   let onscreen = true;
   let hover;
   let suppressClick = false;
+  const acceptsGesture = target => target === canvas || labels.contains(target);
 
   function markDirty() {
     if (onscreen && !frame && !disposed) frame = requestAnimationFrame(render);
@@ -274,7 +276,9 @@ export function createAxisSpace({ mount, labels, onSelect, onZoom = () => {}, on
     scene.add(group);
     return {
       node, group, appearance, solid, cage, orbit, trim, selectRing, glow, mote, target,
-      label: labelFor(labels, onSelect, node),
+      label: labelFor(labels, (id, event) => {
+        if (event.detail === 0 || !suppressClick) onSelect(id);
+      }, node),
       color: direction, accent: direction, axis: position.axis, phase: 'waiting', selected: false,
       born: showMotion ? performance.now() + slot * 76 : -Infinity, edge: null, active: false,
     };
@@ -559,13 +563,14 @@ export function createAxisSpace({ mount, labels, onSelect, onZoom = () => {}, on
   }
 
   function pointerDown(event) {
-    if (event.button !== 0 && event.button !== 2) return;
+    if (!acceptsGesture(event.target) || (event.button !== 0 && event.button !== 2)) return;
     if (!hands.size) {
       suppressClick = false;
       gesture = null;
     }
     hands.set(event.pointerId, event);
-    canvas.setPointerCapture(event.pointerId);
+    const target = event.target === canvas ? canvas : event.target.closest('[data-agent-id]');
+    target?.setPointerCapture(event.pointerId);
     const previous = gesture;
     gesture = { ...handState(), total: previous?.total ?? 0, pan: event.shiftKey || event.button === 2 };
     if (hands.size > 1 || gesture.pan) suppressClick = true;
@@ -575,7 +580,8 @@ export function createAxisSpace({ mount, labels, onSelect, onZoom = () => {}, on
   function pointerMove(event) {
     if (!hands.has(event.pointerId) || !gesture) {
       if (event.pointerType === 'mouse') {
-        const next = focusedNode(event);
+        const next = event.target === canvas ? focusedNode(event)
+          : event.target.closest('[data-agent-id]')?.dataset.agentId;
         if (next !== hover) {
           hover = next;
           canvas.dataset.hovering = String(Boolean(next));
@@ -602,12 +608,13 @@ export function createAxisSpace({ mount, labels, onSelect, onZoom = () => {}, on
   }
 
   function pointerUp(event) {
+    if (!hands.has(event.pointerId)) return;
     hands.delete(event.pointerId);
     const next = handState();
     const wasGesture = gesture;
     gesture = next && { ...next, total: 0, pan: false };
     canvas.dataset.dragging = String(Boolean(next));
-    if (!next && wasGesture && !suppressClick && event.button === 0 && event.type === 'pointerup') {
+    if (!next && wasGesture && !suppressClick && event.target === canvas && event.button === 0 && event.type === 'pointerup') {
       const id = focusedNode(event);
       if (id) onSelect(id);
     }
@@ -631,19 +638,21 @@ export function createAxisSpace({ mount, labels, onSelect, onZoom = () => {}, on
 
   const listeners = new AbortController();
   const listener = { signal: listeners.signal };
-  canvas.addEventListener('pointerdown', pointerDown, listener);
-  canvas.addEventListener('pointermove', pointerMove, listener);
-  canvas.addEventListener('pointerup', pointerUp, listener);
-  canvas.addEventListener('pointercancel', pointerUp, listener);
-  canvas.addEventListener('pointerleave', () => {
+  stage.addEventListener('pointerdown', pointerDown, listener);
+  stage.addEventListener('pointermove', pointerMove, listener);
+  stage.addEventListener('pointerup', pointerUp, listener);
+  stage.addEventListener('pointercancel', pointerUp, listener);
+  stage.addEventListener('pointerleave', () => {
     hover = undefined;
     canvas.dataset.hovering = 'false';
     markDirty();
   }, listener);
-  canvas.addEventListener('contextmenu', event => event.preventDefault(), listener);
+  stage.addEventListener('contextmenu', event => {
+    if (acceptsGesture(event.target)) event.preventDefault();
+  }, listener);
   canvas.addEventListener('keydown', onKey, listener);
-  canvas.addEventListener('wheel', event => {
-    if (event.ctrlKey || !event.shiftKey) {
+  stage.addEventListener('wheel', event => {
+    if (acceptsGesture(event.target) && (event.ctrlKey || !event.shiftKey)) {
       event.preventDefault();
       const magnitude = event.deltaMode === 1 ? 15 : event.deltaMode === 2 ? 390 : 1;
       zoomBy(Math.exp(-event.deltaY * magnitude * .0017));
