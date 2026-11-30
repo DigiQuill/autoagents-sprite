@@ -106,6 +106,16 @@ async function waitForRun(request, id, headers) {
   assert.fail('Studio run did not reach a terminal state');
 }
 
+function assertBranding(html, mark) {
+  assert.match(html, new RegExp('src="/brand/' + mark + '\\.png"'));
+  assert.match(html, /rel="icon" href="\/favicon\.ico"/);
+  assert.match(html, /rel="icon" href="\/brand\/favicon-16\.png" sizes="16x16"/);
+  assert.match(html, /rel="icon" href="\/brand\/favicon-32\.png" sizes="32x32"/);
+  assert.match(html, /rel="apple-touch-icon" href="\/brand\/apple-touch-icon\.png"/);
+  assert.match(html, /rel="manifest" href="\/site\.webmanifest"/);
+  assert.doesNotMatch(html, /data-icon="brand"/);
+}
+
 test('site wall protects pages and run APIs and a valid login opens the composer', { timeout: 10_000 }, async t => {
   const featured = { id: '43752574-7524-4341-8e23-fe8a481e32d6', goal: 'Previous public example',
     status: 'completed', studioVisible: true, nodes: [], events: [], result: { summary: 'Previous example output' } };
@@ -115,7 +125,29 @@ test('site wall protects pages and run APIs and a valid login opens the composer
   assert.equal(home.status, 200);
   assert.equal(home.headers.get('cache-control'), 'no-store');
   assert.equal(home.headers.get('referrer-policy'), 'same-origin');
-  assert.match(await home.text(), /action="\/unlock" method="post"/);
+  const unlockHtml = await home.text();
+  assert.match(unlockHtml, /action="\/unlock" method="post"/);
+  assertBranding(unlockHtml, 'axis-mark');
+  assert.match(unlockHtml, /src="\/brand\/axis-mark\.png" alt="Axis Agent"/);
+  const icon = await request('/favicon.ico');
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get('content-type'), 'image/vnd.microsoft.icon');
+  assert.equal(Buffer.from(await icon.arrayBuffer()).subarray(0, 4).toString('hex'), '00000100');
+  const manifest = await request('/site.webmanifest');
+  assert.equal(manifest.status, 200);
+  assert.match(manifest.headers.get('content-type'), /^application\/manifest\+json/);
+  const { icons } = await manifest.json();
+  assert.deepEqual(icons.map(({ sizes }) => sizes), ['192x192', '512x512']);
+  for (const path of ['/brand/axis-mark.png', '/brand/axis-mark-inverse.png', '/brand/favicon-16.png',
+    '/brand/favicon-32.png', '/brand/apple-touch-icon.png', ...icons.map(({ src }) => src)]) {
+    const response = await request(path);
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get('content-type'), 'image/png');
+    assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    const head = await request(path, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), '');
+  }
   for (const path of ['/studio', '/studio/', '/review', '/review/']) {
     const response = await request(path);
     assert.equal(response.status, 302, path);
@@ -127,6 +159,7 @@ test('site wall protects pages and run APIs and a valid login opens the composer
     assert.match(response.headers.get('content-type'), /^application\/json/);
   }
   assert.equal((await request('/home.js')).status, 404);
+  assert.equal((await request('/brand/unlisted.png')).status, 404);
   assert.equal((await request('/hacksgiving/axis-orbits.webp')).status, 404);
   assert.equal((await request('/axis-space.js')).status, 404);
   assert.equal((await request('/unlock.css')).status, 200);
@@ -170,6 +203,8 @@ test('site wall protects pages and run APIs and a valid login opens the composer
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const html = await response.text();
     assert.match(html, content);
+    assertBranding(html, path === '/studio' ? 'axis-mark-inverse' : 'axis-mark');
+    assert.match(html, /aria-label="Axis Agent home"/);
     assert.doesNotMatch(html, /name="(?:password|accessCode)"/);
   }
   assert.equal((await request('/home.js', { headers })).status, 200);

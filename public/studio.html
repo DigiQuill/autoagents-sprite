@@ -7,6 +7,12 @@
   <meta name="theme-color" content="#101327">
   <meta name="description" content="Run a task and follow each agent's work in Axis Agent's spatial workspace.">
   <title>Studio · Axis Agent</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="icon" href="/brand/favicon-16.png" sizes="16x16" type="image/png">
+  <link rel="icon" href="/brand/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" sizes="180x180">
+  <meta name="apple-mobile-web-app-title" content="Axis Agent">
+  <link rel="manifest" href="/site.webmanifest">
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/studio-motion.css">
   <link rel="stylesheet" href="/studio-axis.css">
@@ -31,7 +37,9 @@
         <div id="axis-space"></div>
         <div id="axis-labels" aria-label="Agents in the spatial view"></div>
         <div id="graph-empty" class="empty graph-empty">
-          <div class="studio-welcome-emblem" aria-hidden="true"><i></i><i></i><i></i><span></span></div>
+          <div class="studio-welcome-emblem" aria-hidden="true">
+            <i></i><i></i><i></i><img src="/brand/axis-mark-inverse.png" alt="" width="72" height="48">
+          </div>
           <h2>Your agent space</h2>
           <p>Give Axis a task and watch the team take shape.</p>
         </div>
@@ -53,7 +61,7 @@
     <header class="studio-hud">
       <nav class="studio-nav axis-island" aria-label="Studio navigation">
         <a class="axis-brand" href="/" aria-label="Axis Agent home" data-tip="Axis Agent home">
-          <span class="axis-emblem" data-icon="brand" aria-hidden="true"></span><span class="studio-brand-name">Axis Agent</span>
+          <img class="axis-brand-mark" src="/brand/axis-mark-inverse.png" alt="" width="36" height="25">
         </a>
         <a class="axis-icon-button studio-review-link" href="/review" aria-label="Run review" data-icon="review" data-tip>
           <span class="axis-icon-fallback" aria-hidden="true">Review</span>

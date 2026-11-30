@@ -61,30 +61,23 @@ body.axis-page {
 .axis-brand {
   display: inline-flex;
   width: max-content;
+  min-width: 54px;
+  min-height: 46px;
   align-items: center;
-  gap: 9px;
-  padding: 5px 14px 5px 6px;
-  font: 720 .93rem/1.3 system-ui, sans-serif;
-  letter-spacing: -.042em;
-  white-space: nowrap;
+  justify-content: center;
+  padding: 6px 10px;
+  border-radius: var(--axis-pill);
   text-decoration: none;
   transition: box-shadow 200ms var(--axis-ease), transform 200ms var(--axis-ease);
 }
 .axis-brand:hover { box-shadow: 0 7px 18px #4740702d, inset 0 1px #fff; transform: translateY(-1px); }
-.axis-emblem {
-  display: inline-flex;
+.axis-brand-mark {
+  display: block;
   flex: none;
-  align-items: center;
-  justify-content: center;
   width: 36px;
-  height: 36px;
-  border: 1px solid #ffffffcd;
-  border-radius: 15px;
-  background: linear-gradient(145deg, #fcfbff 3%, #e2e6fb 56%, #ebdff7);
-  color: #4b51a0;
-  box-shadow: 0 3px 12px #474f8024, inset 0 1px #fff;
+  height: 25px;
+  object-fit: contain;
 }
-.axis-emblem .axis-glyph { width: 21px; height: 21px; }
 .axis-status-pill {
   display: inline-flex;
   align-items: center;
@@ -204,15 +197,13 @@ body.axis-page {
   }
 }
 @media (max-width: 380px) {
-  .axis-brand { gap: 6px; padding-right: 10px; font-size: .84rem; }
-  .axis-emblem { width: 32px; height: 32px; border-radius: 13px; }
+  .axis-brand { min-width: 48px; min-height: 44px; padding-inline: 8px; }
+  .axis-brand-mark { width: 30px; height: 22px; }
   .axis-nav .axis-icon-button { width: 42px; }
 }
 @media (max-width: 350px) {
   .axis-header .axis-header-inner { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .axis-header-inner > nav { justify-self: center; }
-  .axis-brand { padding: 5px; }
-  .axis-brand > span:last-child { display: none; }
 }
 @media (pointer: coarse) {
   .axis-icon-button, .axis-nav .axis-icon-button { min-width: 44px; min-height: 44px; }

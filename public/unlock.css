@@ -70,26 +70,7 @@ body.axis-page.unlock-page {
   }
 }
 
-.unlock-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: .65rem;
-  color: var(--axis-ink, #182443);
-  font-size: 1.02rem;
-  font-weight: 690;
-  letter-spacing: -.035em;
-}
-
-.unlock-brand-fallback {
-  display: inline-flex;
-  align-items: end;
-  justify-content: center;
-  gap: 3px;
-}
-
-.unlock-brand-fallback i { width: 3px; height: 7px; border-radius: 4px; background: #4a3e89; }
-.unlock-brand-fallback i:nth-child(2) { height: 14px; }
-.unlock-brand-fallback i:nth-child(3) { height: 10px; }
+.unlock-brand .axis-brand-mark { width: 72px; height: 48px; }
 
 .unlock-lock {
   display: grid;

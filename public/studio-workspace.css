@@ -116,13 +116,14 @@ body.axis-studio-page {
 }
 .studio-welcome-emblem i:nth-child(2)::after { left: auto; right: -2px; background: #9ceaff; }
 .studio-welcome-emblem i:nth-child(3)::after { background: #f4c5ff; }
-.studio-welcome-emblem > span {
+.studio-welcome-emblem > img {
   position: absolute;
-  inset: 42%;
-  border: 1px solid #e8e3ff60;
-  border-radius: 50%;
-  background: radial-gradient(circle at 31% 27%, #fbf9ff, #bfc0ff 27%, #8e87d5 63%, #46375d 100%);
-  box-shadow: 0 0 28px #b7aafd83;
+  inset: 0;
+  width: 56%;
+  height: 42%;
+  margin: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 0 10px #b7aafd72);
 }
 
 .studio-space-count, .studio-space .studio-axis-key {
@@ -186,23 +187,13 @@ body.axis-studio-page {
 
 .studio-nav { grid-area: 1 / 1; align-self: start; }
 .studio-nav .axis-brand {
-  gap: 8px;
+  min-width: 48px;
   min-height: 38px;
-  padding: 0 7px 0 1px;
-  color: #faf8ff;
+  padding: 0 6px;
   box-shadow: none;
-  font-size: .88rem;
 }
-.studio-nav .axis-brand:hover { transform: none; }
-.studio-nav .axis-emblem {
-  width: 34px;
-  height: 34px;
-  border-color: #d8d2ff60;
-  border-radius: 50%;
-  color: #efeaff;
-  background: linear-gradient(152deg, #8a83cbd4 0%, #504974eb 61%, #362e5bd9);
-  box-shadow: inset 0 1px #eee6ff66, 0 2px 9px #0908226b;
-}
+.studio-nav .axis-brand:hover { transform: none; background: #c6bbff21; }
+.studio-nav .axis-brand-mark { width: 34px; height: 24px; }
 .studio-nav .studio-review-link { min-width: 35px; min-height: 35px; margin-inline-start: 1px; }
 .studio-nav .studio-review-link .axis-glyph { width: 15px; height: 15px; }
 
@@ -357,8 +348,8 @@ body.axis-studio-page {
 }
 @media (max-width: 575px) {
   .studio-workspace { --workspace-edge: 11px; --workspace-dock-row: 53px; }
-  .studio-nav .axis-brand { min-width: 39px; min-height: 39px; justify-content: center; padding: 0; }
-  .studio-nav .studio-brand-name, .studio-nav .studio-review-link { display: none; }
+  .studio-nav .axis-brand { min-width: 44px; min-height: 44px; padding: 0; }
+  .studio-nav .studio-review-link { display: none; }
   .studio-workspace .studio-space .studio-axis-key { display: none; }
   .studio-workspace .studio-help-review { display: inline-flex; min-height: 40px; gap: 7px; padding-inline: 10px; }
   .studio-workspace .studio-space-count { bottom: calc(var(--workspace-panel-bottom) + 1px); }

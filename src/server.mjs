@@ -117,7 +117,21 @@ for (const row of pending) {
   appendEvent(run, { type: 'run.finished', data: { status: run.status } });
 }
 
+const publicBrandFiles = [
+  ['favicon.ico', 'image/vnd.microsoft.icon'],
+  ['site.webmanifest', 'application/manifest+json; charset=utf-8'],
+  ['brand/axis-mark.png', 'image/png'],
+  ['brand/axis-mark-inverse.png', 'image/png'],
+  ['brand/favicon-16.png', 'image/png'],
+  ['brand/favicon-32.png', 'image/png'],
+  ['brand/apple-touch-icon.png', 'image/png'],
+  ['brand/icon-192.png', 'image/png'],
+  ['brand/icon-512.png', 'image/png'],
+].map(([filename, type]) => ['/' + filename, filename, type]);
+const publicBrandRoutes = new Set(publicBrandFiles.map(([route]) => route));
+
 const staticFiles = new Map(await Promise.all([
+  ...publicBrandFiles,
   ['/', 'home.html', 'text/html; charset=utf-8'],
   ['/home.js', 'home.js', 'text/javascript; charset=utf-8'],
   ['/home.css', 'home.css', 'text/css; charset=utf-8'],
@@ -549,7 +563,7 @@ async function serve(req, res, allowOperator) {
         const next = returnPath(url.searchParams.get('next'));
         return session ? redirect(res, next) : unlockPage(res, method, next);
       }
-      const sharedInterface = read && (path === '/axis-ui.css' || path === '/axis-ui.js');
+      const sharedInterface = read && (path === '/axis-ui.css' || path === '/axis-ui.js' || publicBrandRoutes.has(path));
       if (!session && !sharedInterface) {
         if (read && path === '/') return unlockPage(res, method, '/');
         if (read && pagePaths.has(path)) return redirect(res, '/unlock?next=' + encodeURIComponent(path), 302);
