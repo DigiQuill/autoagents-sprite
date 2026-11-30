@@ -178,6 +178,41 @@ test('site wall protects pages and run APIs and a valid login opens the composer
   assert.equal((await request(runUrl, { headers: { Cookie: secondCookie } })).status, 404);
 });
 
+test('private Studio keeps explicit no-tool instructions in every delegation', { timeout: 10_000 }, async t => {
+  const request = await startServer(t, `
+    globalThis.fetch = async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (body.format.oneOf.some(variant => variant.properties.action.const === 'tool')) {
+        return new Response(null, { status: 422 });
+      }
+      const delegate = body.messages[1].content.startsWith('Delegate') && body.messages.length === 2;
+      const decision = delegate
+        ? { action: 'delegate', tasks: [{ title: 'Echo', assignment: 'Return the supplied code VIOLET-83.' }] }
+        : { action: 'finish', summary: 'VIOLET-83' };
+      return Response.json({ message: { content: JSON.stringify(decision) } });
+    };
+  `);
+  const loginResponse = await login(request, password, '/studio');
+  const [cookie] = loginResponse.headers.get('set-cookie').split(';');
+  const conflict = await compose(request, { goal: 'Save sample.txt. Do not use tools.' }, cookie);
+  assert.equal(conflict.status, 400);
+  assert.match((await conflict.json()).error, /Allow tools/);
+  const started = await compose(request, { goal: 'Delegate the identifier. No tools.' }, cookie);
+  assert.equal(started.status, 202);
+  const { id } = await started.json();
+  let run;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const response = await request('/api/studio?run=' + id, { headers: { Cookie: cookie } });
+    ({ current: run } = await response.json());
+    if (run.status !== 'running') break;
+    await setTimeout(40);
+  }
+  assert.equal(run.status, 'completed');
+  assert.equal(run.nodes.length, 2);
+  assert.ok(run.nodes.every(node => node.status === 'completed' && node.result.summary === 'VIOLET-83'));
+  assert.equal(run.events.some(event => event.type === 'tool.started'), false);
+});
+
 test('private Studio uploads reach the model and return downloadable verified document formats', { timeout: 20_000 }, async t => {
   const request = await startServer(t, `
     const tool = (name, input) => ({ action: 'tool', name, input });

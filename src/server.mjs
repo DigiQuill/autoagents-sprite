@@ -11,7 +11,7 @@ import { createSiteSessions } from './site-session.mjs';
 import { createTools } from './tools.mjs';
 import { prepareAttachments } from './attachments.mjs';
 import { artifactType, listRunArtifacts, maxUploadBodyBytes, readArtifact, readInput, storeRunInputs } from './run-files.mjs';
-import { requestedOutputs } from './requested-outputs.mjs';
+import { prohibitsTools, requestedOutputs } from './requested-outputs.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
 const port = Number(process.env.PORT || 8080);
@@ -186,7 +186,8 @@ async function execute(run, attachments) {
       GITHUB_REPOSITORY: publicRepository,
       GITHUB_REF: process.env.GITHUB_REF,
     } : process.env;
-    const tools = createTools(workspace(run.id), toolEnv, { attachments, visualInput: provider.visualInput });
+    const tools = run.studioSession && prohibitsTools(run.goal) ? {} :
+      createTools(workspace(run.id), toolEnv, { attachments, visualInput: provider.visualInput });
     const requestedFiles = run.studioSession ? requestedOutputs(run.goal) : [];
     const result = await runAgent({
       goal: run.goal,
@@ -504,6 +505,9 @@ async function serve(req, res, allowOperator) {
           return json(res, 400, { error: error.message || 'Could not read the files.' });
         }
         if (!goal.trim() && !uploads.length) return json(res, 400, { error: 'Enter a goal or attach a file.' });
+        if (prohibitsTools(goal) && (uploads.length || requestedOutputs(goal).length)) {
+          return json(res, 400, { error: 'Allow tools in your goal to read attachments or create downloadable files.' });
+        }
         if (!provider.visualInput && uploads.some((file) => file.image || file.sections.some((section) => section.image))) {
           return json(res, 400, { error: 'The configured model cannot analyze images or scanned pages.' });
         }

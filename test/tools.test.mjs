@@ -3,8 +3,28 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import ExcelJS from 'exceljs';
 import { createTools } from '../src/tools.mjs';
 import { listRunArtifacts, readArtifact } from '../src/run-files.mjs';
+
+test('saves a structured worksheet matrix as typed Excel cells and verifies the saved bytes', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'autoagents-worksheet-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const tools = createTools(directory, {});
+  const name = 'inventory.xlsx';
+  const rows = [['SKU', 'Amount', 'Reviewed'], ['CEDAR', -2.5, true], ['AMBER', 46.5, false],
+    ['Grand Total', 44, null]];
+  const saved = await tools.save_artifact.run({ name, rows });
+  const verified = await tools.verify_artifact.run({ name, requiredText: ['CEDAR', '44'] });
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await readArtifact(directory, name));
+  assert.equal(workbook.worksheets[0].getCell('B2').value, -2.5);
+  assert.equal(workbook.worksheets[0].getCell('C2').value, true);
+  assert.equal(workbook.worksheets[0].getCell('B4').value, 44);
+  assert.equal(verified.sha256, saved.sha256);
+  assert.equal(verified.passed, true);
+  await assert.rejects(async () => tools.save_artifact.run({ name: 'inventory.pdf', rows }), /Use rows alone/);
+});
 
 test('compiles source-backed artifacts from connector content without rewriting source text', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'autoagents-source-test-'));

@@ -311,6 +311,7 @@ function tabular(content, ext) {
         bom: true, delimiter: ext === 'tsv' ? '\t' : ',', relax_column_count: true, skip_empty_lines: true,
       });
     } catch {
+      if (ext === 'xlsx') throw new Error('For XLSX use rows with a header and typed cells, such as [["Item","Count"],["Blue",2]].');
       throw new Error('Provide valid CSV or TSV with embedded delimiters and line breaks inside double quotes.');
     }
   }

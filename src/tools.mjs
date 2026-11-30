@@ -6,6 +6,9 @@ const artifactDigest = (bytes) => createHash('sha256').update(bytes).digest('hex
 const text = { type: 'string' };
 const texts = { type: 'array', items: text };
 const object = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
+const worksheetRows = { type: 'array', minItems: 1, items: {
+  type: 'array', minItems: 1, items: { type: ['string', 'number', 'boolean', 'null'] },
+} };
 
 function markdownSections(source) {
   const headings = [];
@@ -37,13 +40,20 @@ function markdownSections(source) {
 
 export function createTools(workspace, env = process.env, { attachments = [], visualInput = false } = {}) {
   const sources = new Map();
-  function save({ name, content }) {
+  function save({ name, content, rows }) {
+    if (rows !== undefined) {
+      if (content !== undefined || !Array.isArray(rows) || !/\.xlsx$/i.test(name)) {
+        throw new Error('Use rows alone for XLSX, or provide content as a string for other outputs.');
+      }
+      content = JSON.stringify(rows);
+    }
     return saveRunArtifact(workspace, name, content);
   }
   const tools = {
     save_artifact: {
-      description: 'Save a real PDF or DOCX from Markdown, an XLSX from CSV or a JSON row matrix, or a Markdown, TXT, JSON, CSV, TSV, or HTML file. Input {"name":"report.pdf","content":"# Report\\n..."}; use the desired extension.',
-      inputSchema: object({ name: text, content: text }, ['name', 'content']),
+      description: 'Save a downloadable file. For XLSX, provide a rows array with the header first: {"name":"report.xlsx","rows":[["Item","Rate","Amount"],["Blue",2,6],["Grand Total",null,6]]}. Keep numeric cells as numbers and use null for blank cells. For PDF, DOCX, Markdown, TXT, JSON, CSV, TSV, or HTML provide content as a string: {"name":"report.pdf","content":"# Report\\n..."}.',
+      inputSchema: { oneOf: [object({ name: text, content: text }, ['name', 'content']),
+        object({ name: text, rows: worksheetRows }, ['name', 'rows'])] },
       run: save,
     },
     verify_artifact: {

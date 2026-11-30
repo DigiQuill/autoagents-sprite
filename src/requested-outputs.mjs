@@ -9,6 +9,7 @@ const continuation = new RegExp(String.raw`^[\x60"'”’]?\s*(?:,\s*(?:and\s+)?
 const verifyAll = /\b(?:all|both|each|every)(?:\s+(?:of|the|generated|output|requested))*\s+(?:files|artifacts|documents|exports|outputs)\b/i;
 const quoted = /`[^`\r\n]+`|"[^"\r\n]+"|“[^”\r\n]+”|(?<![\p{L}\p{N}])'[^'\r\n]+'|‘[^’\r\n]+’/gu;
 const condition = /\b(?:contain(?:s)?|include(?:s)?|has|have)\s+/i;
+const clauseBreak = /(?<=[.!?])\s+|[\n;]/;
 
 function splitOutsideQuotes(input, separator) {
   const pattern = new RegExp(quoted.source + '|(' + separator.source + ')', 'giu');
@@ -20,6 +21,11 @@ function splitOutsideQuotes(input, separator) {
     start = match.index + match[0].length;
   }
   return [...parts, input.slice(start)];
+}
+
+export function prohibitsTools(goal) {
+  const directive = /^(?:no (?:files or other )?tools|(?:do not|don['’]t|never) (?:use|call) (?:any )?tools|(?:work|answer) (?:directly )?without (?:using )?(?:any )?tools(?: or delegation)?)\s*[.!?]?$/iu;
+  return splitOutsideQuotes(goal, clauseBreak).some(clause => directive.test(clause.trim()));
 }
 
 export function requestedOutputs(goal) {
@@ -39,7 +45,7 @@ export function requestedOutputs(goal) {
   }
 
   const files = [...names].slice(0, 8).map(name => ({ name, verify: false }));
-  const clauses = splitOutsideQuotes(goal, /(?<=[.!?])\s+|[\n;]/);
+  const clauses = splitOutsideQuotes(goal, clauseBreak);
   const checks = clauses.flatMap(clause => splitOutsideQuotes(clause,
     /(?<!do not )(?<!don't )(?<!don’t )(?<!never )\b(?:verify|check|confirm)\s+/).slice(1));
   for (const check of checks) {

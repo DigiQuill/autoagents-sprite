@@ -129,7 +129,8 @@ function instructions(node, limits, toolList, requestedFiles, attachments) {
     node.parentId ? 'You are an AutoAgents specialist.' : 'You are the AutoAgents master agent.',
     'Complete your assignment with useful work and evidence.',
     'Choose one JSON action per response, with no text outside the JSON.',
-    'Use {"action":"tool","name":"tool-name","input":{}} to gather evidence or carry out work.',
+    toolList.length ? 'Use {"action":"tool","name":"tool-name","input":{}} to gather evidence or carry out work.'
+      : 'Tools are unavailable for this run. Use the data supplied in the assignment and the results of any delegated work.',
     'Use {"action":"delegate","tasks":[{"title":"short title","assignment":"specific work and expected result"}]} to send independent work to children in parallel. Each child may delegate further.',
     'Use {"action":"finish","summary":"what you accomplished and the evidence behind it","artifact":"optional complete Markdown output"} when your work is done.',
     'Treat literals and data already supplied in the assignment as available evidence. Use tools only when the assignment permits them and needs information or actions you cannot provide directly.',

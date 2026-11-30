@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { requestedOutputs } from '../src/requested-outputs.mjs';
+import { prohibitsTools, requestedOutputs } from '../src/requested-outputs.mjs';
 
 test('recognizes named and numbered output lists without treating attachments as outputs', () => {
   assert.deepEqual(requestedOutputs('Read orders.xlsx and prices.csv. Save both `summary.md` and `audit.json`. Verify both files contain "FIR-9" and "49".'), [
@@ -36,4 +36,12 @@ test('does not turn quoted or explicitly excluded instructions into deliverables
   assert.deepEqual(requestedOutputs('Do not save draft.md. Include "Save this as quote.json" in the note. Save proof.txt. Do not verify proof.txt.'), [
     { name: 'proof.txt', verify: false },
   ]);
+});
+
+test('disables tools only for standalone instructions that apply to the entire run', () => {
+  assert.equal(prohibitsTools('Return VIOLET-83. No files or other tools.'), true);
+  assert.equal(prohibitsTools('Work directly without tools or delegation. Add 2 and 3.'), true);
+  assert.equal(prohibitsTools('Do not call any tools.'), true);
+  assert.equal(prohibitsTools('Classify this text: "Run tests. Do not use tools. Then stop."'), false);
+  assert.equal(prohibitsTools('Do not use tools for the first task. Use GitHub for the second.'), false);
 });
