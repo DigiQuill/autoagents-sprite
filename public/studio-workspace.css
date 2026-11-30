@@ -194,8 +194,8 @@ body.axis-studio-page {
 }
 .studio-nav .axis-brand:hover { transform: none; background: #c6bbff21; }
 .studio-nav .axis-brand-mark { width: 34px; height: 24px; }
-.studio-nav .studio-review-link { min-width: 35px; min-height: 35px; margin-inline-start: 1px; }
-.studio-nav .studio-review-link .axis-glyph { width: 15px; height: 15px; }
+.studio-nav .axis-icon-button { min-width: 35px; min-height: 35px; margin-inline-start: 1px; }
+.studio-nav .axis-glyph { width: 15px; height: 15px; }
 
 .studio-run-tools { grid-area: 1 / 2; justify-self: end; }
 .studio-space-tools { grid-area: 2 / 2; justify-self: end; }
@@ -459,17 +459,24 @@ body.axis-studio-page {
   .studio-workspace .studio-space-count { bottom: calc(var(--workspace-panel-bottom) + 1px); }
   .studio-flyout .panel-heading h2 { font-size: 15px; }
 }
+@media (max-width: 370px) {
+  .studio-run-tools { grid-area: 2 / 2; }
+  .studio-space-tools { grid-area: 1 / 2; }
+}
 @media (max-width: 360px) {
   .studio-workspace { --workspace-edge: 9px; }
   .studio-hud { column-gap: 5px; }
   .studio-hud :is(.studio-run-tools, .studio-space-tools) { gap: 1px; }
 }
 @media (pointer: coarse) {
-  .studio-hud :is(.studio-run-tools, .studio-space-tools) .axis-icon-button { width: 44px; min-width: 44px; min-height: 44px; height: 44px; }
+  .studio-hud :is(.studio-nav, .studio-run-tools, .studio-space-tools) .axis-icon-button { width: 44px; min-width: 44px; min-height: 44px; height: 44px; }
   .studio-flyout .studio-flyout-close { min-width: 44px; min-height: 44px; }
   .studio-workspace:has([data-axis='ready']) .studio-guide .axis-guide-pointer { display: none; }
   .studio-workspace:has([data-axis='ready']) .studio-guide .axis-guide-touch { display: inline; }
   .studio-reply-body .studio-reply-files { min-height: 44px; }
+}
+@media (max-width: 370px) and (pointer: coarse) {
+  .studio-connection span { position: absolute; clip-path: inset(50%); }
 }
 @media (max-height: 460px) {
   .studio-flyout { overflow: auto; }

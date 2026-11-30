@@ -76,7 +76,7 @@ npm run operator -- inspect RUN_ID --wait
 npm run operator -- publish RUN_ID
 ```
 
-The [homepage](https://axisagent.cc/) shows the featured run. [Studio](https://axisagent.cc/studio) opens with an empty workspace in a new browser session, then streams the visitor’s own run. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. All three pages and the event stream are served by the same Sprite. The browser handles animation locally.
+The [homepage](https://axisagent.cc/) shows the featured run. [Studio](https://axisagent.cc/studio) opens with an empty workspace in a new browser session, then streams the visitor’s own run. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. [Demo](https://axisagent.cc/demo) is the screen recording library. All pages and the event stream are served by the same Sprite. The browser handles animation locally.
 
 Cloudflare’s [Single Redirect rule](deploy/cloudflare/direct-sprite-redirect.json) forwards browser entry pages on `axisagent.cc` and `www.axisagent.cc` to the same path and query on the [Sprite’s HTTPS address](https://mcp-autoagents-hacksgiving-b4yjd.sprites.app/). The rule works on Cloudflare Free and executes before the Worker. The password gate, agent service, Ollama model, application files, SQLite journal, uploads, downloads, and live events all run on the Sprite. If Cloudflare DNS or the edge is unavailable, open the Sprite address directly. Existing branded-host sign-ins require one fresh unlock on the Sprite hostname because session cookies are host-scoped.
 
@@ -102,7 +102,11 @@ Live sharing accepts this exact public brief and deliverable. The event stream i
 
 ### Website access and Studio runs
 
-Set `AXIS_SITE_PASSWORD` to a separate password of 20 to 256 characters in the Sprite’s private environment. Visitors unlock the site to visit the homepage, Studio, and Run Review and start free-form runs. Their browser stays signed in for up to seven days. The Sprite enforces this check on pages, assets, and APIs, including requests to its generated hostname. Studio keeps each run, its journal, and its artifacts in the initiating session. The model can use the configured public GitHub repository and the run’s own file tools. Studio permits a single active run on the Sprite and keeps its output out of the shared review feed.
+Set `AXIS_SITE_PASSWORD` to a separate password of 20 to 256 characters in the Sprite’s private environment. Visitors unlock the site to browse all four pages and start free-form runs in Studio. Their browser stays signed in for up to seven days. The Sprite enforces this check on pages, assets, and APIs, including requests to its generated hostname. Studio keeps each run, its journal, and its artifacts in the initiating session. The model can use the configured public GitHub repository and the run’s own file tools. Studio permits a single active run on the Sprite and keeps its output out of the shared review feed.
+
+### Demo recordings
+
+Place the finished H.264 MP4s in `$DATA_DIR/demo` as `recording-1.mp4`, `recording-2.mp4`, and optionally `recording-3.mp4`. Move each complete file into place after upload. The next Demo page load displays the available recordings. The site password also protects the streams, and the player supports native fullscreen and seeking.
 
 ### Voice in Studio
 

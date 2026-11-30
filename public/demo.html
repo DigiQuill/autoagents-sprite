@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#eef1fa">
+    <meta name="description" content="Watch screen recordings of Axis Agent Studio.">
+    <title>Demo · Axis Agent</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" sizes="180x180">
+    <link rel="manifest" href="/site.webmanifest">
+    <link rel="stylesheet" href="/home.css">
+    <link rel="stylesheet" href="/axis-ui.css">
+    <link rel="stylesheet" href="/demo.css">
+    <script type="module" src="/axis-ui.js"></script>
+    <script type="module" src="/demo.js"></script>
+  </head>
+  <body class="axis-page axis-demo-page">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="axis-header">
+      <div class="axis-header-inner">
+        <a class="axis-island axis-brand" href="/" aria-label="Axis Agent home">
+          <img class="axis-brand-mark" src="/brand/axis-mark.png" alt="" width="36" height="25">
+        </a>
+        <nav class="axis-island axis-nav" aria-label="Primary navigation">
+          <a class="axis-icon-button" href="/" aria-label="Home" data-icon="home" data-tip><span class="axis-icon-fallback">Home</span></a>
+          <a class="axis-icon-button" href="/studio" aria-label="Studio" data-icon="studio" data-tip><span class="axis-icon-fallback">Studio</span></a>
+          <a class="axis-icon-button" href="/review" aria-label="Run review" data-icon="review" data-tip><span class="axis-icon-fallback">Run review</span></a>
+          <a class="axis-icon-button" href="/demo" aria-label="Demo" aria-current="page" data-icon="play" data-tip><span class="axis-icon-fallback">Demo</span></a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap demo-main" id="main">
+      <section class="demo-hero" aria-labelledby="demo-title">
+        <div class="demo-hero-copy">
+          <h1 id="demo-title">See Axis Agent <em>at work.</em></h1>
+          <p>Watch Studio screen recordings, from the first prompt to the final reply.</p>
+        </div>
+        <a class="demo-studio-link axis-island" href="/studio">
+          Open Studio <span data-icon="external" aria-hidden="true"><span class="axis-icon-fallback">↗</span></span>
+        </a>
+      </section>
+      <section class="demo-library" aria-labelledby="demo-library-title">
+        <h2 id="demo-library-title">Screen recordings</h2>
+        {{DEMO_STATUS}}
+        <div class="demo-recordings" id="demo-recordings">
+          {{DEMO_RECORDINGS}}
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

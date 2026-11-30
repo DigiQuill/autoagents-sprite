@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,10 +29,15 @@ async function unusedPort() {
   return port;
 }
 
-async function startServer(t, model = mockOllama, { env, featured } = {}) {
+async function startServer(t, model = mockOllama, { env, featured, recordings } = {}) {
   const port = await unusedPort();
   const origin = 'http://127.0.0.1:' + port;
   const dataDir = await mkdtemp(join(tmpdir(), 'axis-site-access-'));
+  if (recordings) {
+    const directory = join(dataDir, 'demo');
+    await mkdir(directory);
+    await Promise.all(Object.entries(recordings).map(([name, contents]) => writeFile(join(directory, name), contents)));
+  }
   if (featured) {
     const db = new DatabaseSync(join(dataDir, 'runs.sqlite'));
     db.exec('CREATE TABLE runs (id TEXT PRIMARY KEY, payload TEXT NOT NULL); CREATE TABLE review (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)');
@@ -86,6 +91,49 @@ function login(request, attemptedPassword, returnTo = '/', headers = {}) {
     body: new URLSearchParams({ password: attemptedPassword, returnTo }),
   });
 }
+
+test('Demo and seekable recordings share the site password gate', { timeout: 18_000 }, async t => {
+  const first = '/demo-media/recording-1.mp4';
+  const empty = await startServer(t);
+  const locked = await empty('/demo/');
+  assert.equal(locked.status, 302);
+  assert.equal(locked.headers.get('location'), '/unlock?next=%2Fdemo%2F');
+  const signedIn = await login(empty, password, '/demo/');
+  assert.equal(signedIn.status, 303);
+  assert.equal(signedIn.headers.get('location'), '/demo/');
+  const emptyCookie = signedIn.headers.get('set-cookie').split(';')[0];
+  const emptyPage = await empty('/demo/', { headers: { Cookie: emptyCookie } });
+  assert.equal(emptyPage.status, 200);
+  const placeholder = await emptyPage.text();
+  assert.equal([...placeholder.matchAll(/<article class="demo-recording">/g)].length, 3);
+  assert.doesNotMatch(placeholder, /<video\b/);
+  assert.equal((await empty(first, { headers: { Cookie: emptyCookie } })).status, 404);
+
+  const request = await startServer(t, mockOllama, {
+    recordings: { 'recording-1.mp4': '0123456789', 'recording-2.mp4': 'test movie', 'ignored.mp4': 'unlisted' },
+  });
+  assert.equal((await request(first)).status, 404);
+  const unlocked = await login(request, password, '/demo');
+  const headers = { Cookie: unlocked.headers.get('set-cookie').split(';')[0] };
+  const catalog = await (await request('/demo', { headers })).text();
+  assert.equal([...catalog.matchAll(/<video\b[^>]+controls playsinline/g)].length, 2);
+  assert.doesNotMatch(catalog, /recording-3\.mp4|ignored\.mp4/);
+  assert.equal((await request('/demo-media/ignored.mp4', { headers })).status, 404);
+
+  const head = await request(first, { method: 'HEAD', headers });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-length'), '10');
+  assert.equal(head.headers.get('accept-ranges'), 'bytes');
+  assert.equal(await head.text(), '');
+  const partial = await request(first, { headers: { ...headers, Range: 'bytes=2-5' } });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-type'), 'video/mp4');
+  assert.equal(partial.headers.get('content-range'), 'bytes 2-5/10');
+  assert.equal(await partial.text(), '2345');
+  const outside = await request(first, { headers: { ...headers, Range: 'bytes=10-' } });
+  assert.equal(outside.status, 416);
+  assert.equal(outside.headers.get('content-range'), 'bytes */10');
+});
 
 test('readiness verifies installed Ollama model without inference or a site session', async t => {
   for (const [modelName, expectedStatus, expectedPayload] of [

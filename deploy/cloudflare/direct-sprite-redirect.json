@@ -1,7 +1,7 @@
 {
   "ref": "axis_sprite_continuity",
   "description": "Axis Agent direct Sprite routing",
-  "expression": "(http.host in {\"axisagent.cc\" \"www.axisagent.cc\"} and http.request.method in {\"GET\" \"HEAD\"} and http.request.uri.path in {\"/\" \"/studio\" \"/studio/\" \"/review\" \"/review/\" \"/unlock\" \"/health\" \"/readyz\" \"/__axis-routing-canary\"})",
+  "expression": "(http.host in {\"axisagent.cc\" \"www.axisagent.cc\"} and http.request.method in {\"GET\" \"HEAD\"} and http.request.uri.path in {\"/\" \"/studio\" \"/studio/\" \"/review\" \"/review/\" \"/demo\" \"/demo/\" \"/unlock\" \"/health\" \"/readyz\" \"/__axis-routing-canary\"})",
   "action": "redirect",
   "action_parameters": {
     "from_value": {

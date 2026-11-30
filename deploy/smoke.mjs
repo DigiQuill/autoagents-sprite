@@ -4,7 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 const apex = 'https://axisagent.cc';
 const www = 'https://www.axisagent.cc';
 const sprite = 'https://mcp-autoagents-hacksgiving-b4yjd.sprites.app';
-const entryPaths = ['/', '/studio', '/health', '/readyz'];
+const gatedPaths = ['/studio', '/demo', '/demo/'];
+const entryPaths = ['/', ...gatedPaths, '/health', '/readyz'];
 const probeQuery = '?availability=axis%20probe&source=web';
 
 function request(origin, path) {
@@ -23,12 +24,12 @@ async function checkEntryRedirects(origin) {
 
 async function checkGate(path) {
   let response = await request(sprite, path);
-  if (path === '/studio') {
-    const unlockPath = '/unlock?next=%2Fstudio';
+  if (path !== '/') {
+    const unlockPath = '/unlock?next=' + encodeURIComponent(path);
     const location = response.headers.get('location');
     await response.body?.cancel();
-    assert.equal(response.status, 302, 'Expected Studio to redirect to the password screen');
-    assert.equal(location, unlockPath, 'Studio redirected away from the direct Sprite login');
+    assert.equal(response.status, 302, `Expected ${path} to redirect to the password screen`);
+    assert.equal(location, unlockPath, `${path} redirected away from the direct Sprite login`);
     response = await request(sprite, unlockPath);
   }
   assert.equal(response.status, 200, `${path} did not return the password screen`);
@@ -46,7 +47,7 @@ async function checkJson(path, expectedStatus, property, expectedValue) {
 
 async function checkSprite() {
   await checkGate('/');
-  await checkGate('/studio');
+  await Promise.all(gatedPaths.map(checkGate));
   await checkJson('/api/studio', 401, 'error', 'Unlock Axis Agent to continue.');
   await checkJson('/health', 200, 'status', 'ok');
   await checkJson('/readyz', 200, 'status', 'ready');

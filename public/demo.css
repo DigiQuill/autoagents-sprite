@@ -1,0 +1,151 @@
+.demo-main { padding: clamp(14px, 3vw, 38px) 0 clamp(35px, 7vw, 90px); }
+
+.demo-hero {
+  position: relative;
+  display: flex;
+  isolation: isolate;
+  align-items: end;
+  justify-content: space-between;
+  gap: 22px;
+  overflow: hidden;
+  padding: clamp(23px, 5vw, 69px);
+  border: 1px solid #625780;
+  border-radius: clamp(24px, 4vw, 47px);
+  color: #fcfaff;
+  background: radial-gradient(ellipse at 80% 38%, #3d3768, transparent 67%), #16182e;
+  box-shadow: inset 0 1px #eee3ff46, 0 20px 54px #2c27592c;
+}
+.demo-hero::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 31%;
+  content: '';
+  background: url('/hacksgiving/axis-orbits.webp') 66% 46% / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent 0, #000 66%);
+  opacity: .78;
+}
+.demo-hero-copy { position: relative; }
+.demo-hero h1 {
+  max-width: 12ch;
+  font: 710 clamp(2.7rem, 7vw, 6.6rem)/.91 'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -.072em;
+  text-wrap: balance;
+}
+.demo-hero h1 em {
+  display: block;
+  padding: .035em .12em .11em 0;
+  color: #d7c8ff;
+  font: italic 400 .91em/1 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.052em;
+}
+.demo-hero p {
+  max-width: 34ch;
+  margin-top: clamp(8px, 1.6vw, 20px);
+  color: #e1dcf3;
+  font-size: clamp(.96rem, 1.6vw, 1.15rem);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.demo-studio-link {
+  --axis-island-fill: #282443dc;
+  --axis-island-line: #e9ddff70;
+  --axis-island-ink: #fff8ff;
+  --axis-island-shadow: inset 0 1px #fff5, 0 5px 18px #120f26a0;
+  --axis-island-solid: #282443;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: .86rem;
+  font-weight: 650;
+}
+.demo-studio-link:hover { color: #fff; background: #413761; }
+.demo-studio-link .axis-glyph { width: 16px; height: 16px; }
+
+.demo-library { margin-block-start: clamp(27px, 5vw, 54px); }
+.demo-library h2 {
+  font: 680 clamp(1.5rem, 3.15vw, 2.7rem)/1.1 'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -.054em;
+}
+.demo-status { margin-top: 6px; color: var(--axis-muted); line-height: 1.5; }
+.demo-recordings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  align-items: start;
+  gap: clamp(11px, 1.8vw, 24px);
+  margin-block-start: clamp(14px, 2.2vw, 26px);
+}
+.demo-recording {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #fff;
+  border-radius: clamp(17px, 2.5vw, 25px);
+  background: var(--axis-glass);
+  box-shadow: var(--axis-shadow), inset 0 1px #fff;
+}
+.demo-recording-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 43px;
+  padding: 5px 10px 7px;
+  border-radius: 13px;
+  font: 680 .98rem/1.25 'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif;
+  list-style: none;
+}
+summary.demo-recording-title { cursor: pointer; }
+summary.demo-recording-title::-webkit-details-marker { display: none; }
+summary.demo-recording-title:hover { background: #ffffff8c; }
+summary.demo-recording-title:focus-visible { outline: 2px solid var(--axis-accent); outline-offset: 1px; }
+.demo-recording-chevron { display: inline-flex; margin-inline-start: auto; color: var(--axis-accent); }
+.demo-recording-chevron .axis-glyph { width: 17px; height: 17px; }
+.demo-recording[open] .demo-recording-chevron { transform: rotate(180deg); }
+.demo-screen {
+  display: grid;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #9c93c263;
+  border-radius: clamp(11px, 1.7vw, 18px);
+  color: #d8d1f0;
+  background: radial-gradient(ellipse at 56% 10%, #34335c, transparent 75%), #171930;
+}
+.demo-screen:fullscreen { border: 0; border-radius: 0; background: #000; }
+video.demo-screen { display: block; object-fit: contain; background: #101225; }
+.demo-placeholder {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  justify-items: center;
+  width: 100%;
+  padding: 12px;
+}
+.demo-placeholder::before {
+  position: absolute;
+  z-index: -1;
+  inset: -80% 4%;
+  content: '';
+  opacity: .56;
+  background: url('/hacksgiving/axis-orbits.webp') center / cover no-repeat;
+  mask-image: radial-gradient(ellipse, #000 11%, transparent 73%);
+}
+.demo-placeholder-mark {
+  display: grid;
+  width: 43px;
+  height: 43px;
+  place-items: center;
+  border: 1px solid #d6c7ff88;
+  border-radius: 50%;
+  color: #fff2ff;
+  background: #3a3158e8;
+  box-shadow: inset 0 1px #fff4, 0 8px 23px #0d0d2e75;
+}
+.demo-placeholder-mark .axis-glyph { width: 18px; height: 18px; }
+
+@media (max-width: 680px) {
+  .demo-hero { flex-direction: column; align-items: start; }
+  .demo-hero::before { left: 8%; opacity: .51; }
+}

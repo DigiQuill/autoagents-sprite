@@ -1,8 +1,9 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, open, readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pipeline } from 'node:stream/promises';
 import { runAgent } from './engine.mjs';
 import { createProvider } from './provider.mjs';
 import { holdSprite } from './sprite.mjs';
@@ -34,7 +35,10 @@ const voiceCounters = new Map();
 const runIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const siteOrigins = new Set(['https://axisagent.cc', 'https://mcp-autoagents-hacksgiving-b4yjd.sprites.app',
   'http://localhost:' + port, 'http://127.0.0.1:' + port]);
-const pagePaths = new Set(['/', '/studio', '/studio/', '/review', '/review/']);
+const pagePaths = new Set(['/', '/studio', '/studio/', '/review', '/review/', '/demo', '/demo/']);
+const demoDirectory = join(dataDir, 'demo');
+const demoRecordings = [1, 2, 3].map(number => ({ filename: `recording-${number}.mp4`, title: `Recording ${number}` }));
+const demoMedia = new Map(demoRecordings.map(({ filename }) => ['/demo-media/' + filename, join(demoDirectory, filename)]));
 const limits = {
   maxDepth: Number(process.env.MAX_DEPTH || 3),
   minCompletedDepth: Number(process.env.MIN_COMPLETED_DEPTH || 0),
@@ -138,6 +142,8 @@ const staticFiles = new Map(await Promise.all([
   ['/home.css', 'home.css', 'text/css; charset=utf-8'],
   ['/axis-ui.css', 'axis-ui.css', 'text/css; charset=utf-8'],
   ['/axis-ui.js', 'axis-ui.js', 'text/javascript; charset=utf-8'],
+  ['/demo.css', 'demo.css', 'text/css; charset=utf-8'],
+  ['/demo.js', 'demo.js', 'text/javascript; charset=utf-8'],
   ['/studio', 'studio.html', 'text/html; charset=utf-8'],
   ['/studio.js', 'studio.js', 'text/javascript; charset=utf-8'],
   ['/studio.css', 'studio.css', 'text/css; charset=utf-8'],
@@ -201,6 +207,7 @@ for (const [route, file] of [
 }
 const unlockTemplate = await readFile(new URL('../public/unlock.html', import.meta.url), 'utf8');
 const unlockStyle = await readFile(new URL('../public/unlock.css', import.meta.url));
+const demoTemplate = await readFile(new URL('../public/demo.html', import.meta.url), 'utf8');
 const pdfAssets = { fonts: 'standard_fonts', cmaps: 'cmaps', wasm: 'wasm' };
 
 let running = false;
@@ -499,6 +506,62 @@ function byteRange(value, length) {
   }
 }
 
+function missingFile(error) {
+  if (error.code !== 'ENOENT') throw error;
+  return null;
+}
+
+async function sendDemoPage(req, res) {
+  const available = await Promise.all(demoRecordings.map(async ({ filename }) => {
+    const file = await stat(join(demoDirectory, filename)).catch(missingFile);
+    return Boolean(file?.isFile() && file.size);
+  }));
+  const hasRecordings = available.some(Boolean);
+  const cards = demoRecordings.map(({ filename, title }, index) => {
+    if (!hasRecordings) return `<article class="demo-recording">
+      <h3 class="demo-recording-title">${title}</h3>
+      <div class="demo-screen" aria-hidden="true"><div class="demo-placeholder"><span class="demo-placeholder-mark" data-icon="clock"><span class="axis-icon-fallback">◷</span></span></div></div>
+    </article>`;
+    if (!available[index]) return '';
+    return `<details class="demo-recording" open>
+      <summary class="demo-recording-title">${title}<span class="demo-recording-chevron" data-icon="chevron-down" aria-hidden="true"><span class="axis-icon-fallback">⌄</span></span></summary>
+      <video class="demo-screen" aria-label="${title}" controls playsinline preload="metadata">
+        <source src="/demo-media/${filename}" type="video/mp4">
+      </video>
+    </details>`;
+  });
+  const body = demoTemplate
+    .replace('{{DEMO_STATUS}}', hasRecordings ? '' : '<p class="demo-status">Recordings will appear here once they’re added.</p>')
+    .replace('{{DEMO_RECORDINGS}}', cards.join('\n'));
+  res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8' });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
+async function sendDemoMedia(req, res, filename) {
+  const file = await open(filename).catch(missingFile);
+  const missing = () => json(res, 404, { error: 'Recording not found.' });
+  if (!file) return missing();
+  try {
+    const media = await file.stat();
+    if (!media.isFile() || !media.size) return missing();
+    const range = req.headers.range && byteRange(req.headers.range, media.size);
+    const mediaHeaders = { ...headers, 'cache-control': 'private, no-store', 'content-type': 'video/mp4',
+      'accept-ranges': 'bytes', 'cross-origin-resource-policy': 'same-origin' };
+    if (req.headers.range && !range) {
+      res.writeHead(416, { ...mediaHeaders, 'content-range': `bytes */${media.size}` });
+      return res.end();
+    }
+    if (range) mediaHeaders['content-range'] = `bytes ${range.start}-${range.end}/${media.size}`;
+    res.writeHead(range ? 206 : 200, { ...mediaHeaders, 'content-length': range ? range.end - range.start + 1 : media.size });
+    if (req.method === 'HEAD') return res.end();
+    await pipeline(file.createReadStream(range || {}), res).catch(error => {
+      if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error;
+    });
+  } finally {
+    await file.close();
+  }
+}
+
 async function sendRunFile(req, res, url, session) {
   const { searchParams: query } = url;
   const id = query.get('run');
@@ -583,6 +646,8 @@ async function serve(req, res, allowOperator) {
       }
     }
     if (read) {
+      if (path === '/demo' || path === '/demo/') return await sendDemoPage(req, res);
+      if (demoMedia.has(path)) return await sendDemoMedia(req, res, demoMedia.get(path));
       const file = staticFiles.get(path);
       if (file) {
         const pageHeaders = path === '/studio' || path === '/studio/' ? studioHeaders : headers;
