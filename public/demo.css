@@ -99,7 +99,9 @@ summary.demo-recording-title { cursor: pointer; }
 summary.demo-recording-title::-webkit-details-marker { display: none; }
 summary.demo-recording-title:hover { background: #ffffff8c; }
 summary.demo-recording-title:focus-visible { outline: 2px solid var(--axis-accent); outline-offset: 1px; }
-.demo-recording-chevron { display: inline-flex; margin-inline-start: auto; color: var(--axis-accent); }
+.demo-recording-meta { display: inline-flex; align-items: center; gap: 9px; margin-inline-start: auto; }
+.demo-recording-duration { color: var(--axis-muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.demo-recording-chevron { display: inline-flex; color: var(--axis-accent); }
 .demo-recording-chevron .axis-glyph { width: 17px; height: 17px; }
 .demo-recording[open] .demo-recording-chevron { transform: rotate(180deg); }
 .demo-screen {

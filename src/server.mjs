@@ -543,7 +543,7 @@ async function sendDemoPage(req, res) {
     </article>`;
     if (!available[index]) return '';
     return `<details class="demo-recording" open>
-      <summary class="demo-recording-title">${title}<span class="demo-recording-chevron" data-icon="chevron-down" aria-hidden="true"><span class="axis-icon-fallback">⌄</span></span></summary>
+      <summary class="demo-recording-title"><span>${title}</span><span class="demo-recording-meta"><time class="demo-recording-duration" hidden></time><span class="demo-recording-chevron" data-icon="chevron-down" aria-hidden="true"><span class="axis-icon-fallback">⌄</span></span></span></summary>
       <video class="demo-screen" aria-label="${title}" controls playsinline preload="metadata">
         <source src="/demo-media/${filename}" type="video/mp4">
       </video>
