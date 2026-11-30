@@ -574,7 +574,10 @@ function updateReplayControls() {
   const playing = replay && !replay.paused;
   ui["replay-button"].hidden = !recorded?.plan || state.mode === "live";
   ui["replay-button"].dataset.playing = String(Boolean(playing));
-  ui["replay-label"].textContent = playing ? "Pause replay" : replay ? "Resume replay" : "Replay run";
+  const label = playing ? "Pause replay" : replay ? "Resume replay" : "Replay run";
+  ui["replay-button"].dataset.icon = playing ? "pause" : replay ? "play" : "replay";
+  ui["replay-button"].setAttribute("aria-label", label);
+  ui["replay-label"].textContent = label;
   ui["graph-progress"].hidden = !replay;
   if (replay) setGraphStatus("replay", runLabel("replay"));
 }

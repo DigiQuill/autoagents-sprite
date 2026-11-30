@@ -325,7 +325,7 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
     const left = boxWidth / 2 + 6;
     const right = width - left;
     const x = THREE.MathUtils.clamp(center, left, right);
-    const labelTop = 48;
+    const labelTop = 58;
     const labelFloor = Math.max(labelTop, height - boxHeight - (width < 480 ? 37 : 14));
     const row = THREE.MathUtils.clamp(rawY, labelTop, labelFloor);
     const gap = 5;

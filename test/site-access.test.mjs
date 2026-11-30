@@ -107,6 +107,11 @@ test('site wall protects pages and run APIs and a valid login opens the composer
   assert.equal((await request('/hacksgiving/axis-orbits.webp')).status, 404);
   assert.equal((await request('/axis-space.js')).status, 404);
   assert.equal((await request('/unlock.css')).status, 200);
+  for (const [path, type] of [['/axis-ui.css', 'text/css'], ['/axis-ui.js', 'text/javascript']]) {
+    const asset = await request(path);
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('content-type'), new RegExp('^' + type));
+  }
   assert.equal((await compose(request, { goal: 'Try legacy authentication', accessCode: password })).status, 401);
 
   for (const wrongPassword of ['wrong-password', password + ' ']) {

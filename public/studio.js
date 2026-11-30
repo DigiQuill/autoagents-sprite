@@ -52,6 +52,12 @@ function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
+function setControlLabel(control, label) {
+  if (control.getAttribute('aria-label') === label) return;
+  control.setAttribute('aria-label', label);
+  if (control.hasAttribute('title')) control.title = label;
+}
+
 function words(value) {
   const text = String(value ?? '').replace(/[._-]+/g, ' ').replace(/\bgithub\b/gi, 'GitHub').trim();
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -907,8 +913,12 @@ function paint() {
   setText(ui['graph-count'], agentCount);
   const inputCount = state.run?.attachments?.length ?? 0;
   const outputCount = state.run?.artifacts?.length ?? 0;
-  setText(ui['tab-sources'], inputCount ? 'Sources (' + inputCount + ')' : 'Sources');
-  setText(ui['tab-output'], outputCount ? 'Output (' + outputCount + ')' : 'Output');
+  for (const [id, label, count] of [['tab-sources', 'Sources', inputCount], ['tab-output', 'Output', outputCount]]) {
+    const tab = ui[id];
+    const value = count ? String(count) : '';
+    setControlLabel(tab, count ? `${label} (${count})` : label);
+    if (tab.dataset.count !== value) tab.dataset.count = value;
+  }
   setText(ui['run-id'], state.run?.id ? 'Run ' + state.run.id : '');
   const connection = historic ? ['recorded', state.playing ? 'Replaying run' : 'Replay paused']
     : state.run && tone(status) !== 'running' ? ['recorded', 'Recorded run'] : state.connection === 'open'
@@ -924,17 +934,21 @@ function paint() {
   ui.cursor.setAttribute('aria-valuetext', total ? 'Event ' + (index + 1) + ' of ' + total : 'No events');
   ui.cursor.disabled = total < 2;
   ui.play.disabled = total < 2;
-  setText(ui.play, state.playing ? 'Ⅱ' : '▶');
+  setText(ui['play-label'], state.playing ? 'Ⅱ' : '▶');
+  const playIcon = state.playing ? 'pause' : 'play';
+  if (ui.play.dataset.icon !== playIcon) ui.play.dataset.icon = playIcon;
   const playLabel = state.playing ? 'Pause timeline' : 'Play timeline';
-  ui.play.setAttribute('aria-label', playLabel);
-  ui.play.title = playLabel;
+  setControlLabel(ui.play, playLabel);
   if (ui['graph-replay']) {
     const replay = ui['graph-replay'];
     const canResume = state.cursor !== null && index >= 0 && index < total - 1;
     replay.disabled = total < 2;
     replay.dataset.playing = String(state.playing);
-    replay.setAttribute('aria-label', state.playing ? 'Pause replay' : canResume ? 'Resume replay' : 'Replay run');
-    setText(ui['graph-replay-label'] ?? replay, state.playing ? 'Pause' : canResume ? 'Resume' : 'Replay');
+    const replayLabel = state.playing ? 'Pause replay' : canResume ? 'Resume replay' : 'Replay run';
+    setControlLabel(replay, replayLabel);
+    const replayIcon = state.playing ? 'pause' : canResume ? 'play' : 'replay';
+    if (replay.dataset.icon !== replayIcon) replay.dataset.icon = replayIcon;
+    setText(ui['graph-replay-label'], state.playing ? 'Ⅱ' : canResume ? '▶' : '↻');
   }
   ui['step-back'].disabled = index <= 0;
   ui['step-next'].disabled = index >= total - 1;

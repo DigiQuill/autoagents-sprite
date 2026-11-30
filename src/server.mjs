@@ -111,6 +111,8 @@ const staticFiles = new Map(await Promise.all([
   ['/', 'home.html', 'text/html; charset=utf-8'],
   ['/home.js', 'home.js', 'text/javascript; charset=utf-8'],
   ['/home.css', 'home.css', 'text/css; charset=utf-8'],
+  ['/axis-ui.css', 'axis-ui.css', 'text/css; charset=utf-8'],
+  ['/axis-ui.js', 'axis-ui.js', 'text/javascript; charset=utf-8'],
   ['/studio', 'studio.html', 'text/html; charset=utf-8'],
   ['/studio.js', 'studio.js', 'text/javascript; charset=utf-8'],
   ['/studio.css', 'studio.css', 'text/css; charset=utf-8'],
@@ -456,7 +458,8 @@ async function serve(req, res, allowOperator) {
         const next = returnPath(url.searchParams.get('next'));
         return session ? redirect(res, next) : unlockPage(res, method, next);
       }
-      if (!session) {
+      const sharedInterface = read && (path === '/axis-ui.css' || path === '/axis-ui.js');
+      if (!session && !sharedInterface) {
         if (read && path === '/') return unlockPage(res, method, '/');
         if (read && pagePaths.has(path)) return redirect(res, '/unlock?next=' + encodeURIComponent(path), 302);
         return path.startsWith('/api/') ? json(res, 401, { error: 'Unlock Axis Agent to continue.' })

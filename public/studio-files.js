@@ -10,6 +10,20 @@ function node(tag, className, text) {
   return element;
 }
 
+function iconControl(control, icon, label, fallback) {
+  control.dataset.icon = icon;
+  if (fallback) {
+    control.setAttribute('aria-label', label);
+    control.dataset.tip = label;
+    control.title = label;
+    control.classList.add('axis-icon-button');
+    const glyph = node('span', 'axis-icon-fallback', fallback);
+    glyph.setAttribute('aria-hidden', 'true');
+    control.append(glyph);
+  }
+  return control;
+}
+
 function privateUrl(value, kind) {
   if (typeof value !== 'string') return null;
   try {
@@ -35,14 +49,14 @@ function downloadControl(file, source, kind) {
   const link = privateUrl(file.downloadUrl, kind) || (source && new URL(source));
   if (link) {
     link.searchParams.set('download', '1');
-    const anchor = node('a', 'studio-file-link', 'Download');
+    const anchor = iconControl(node('a', 'studio-file-link', 'Download'), 'download');
     anchor.href = link.href;
     anchor.download = file.name;
     anchor.setAttribute('aria-label', 'Download ' + file.name);
     return anchor;
   }
   if (typeof file.content !== 'string') return null;
-  const button = node('button', 'studio-file-link', 'Download');
+  const button = iconControl(node('button', 'studio-file-link', 'Download'), 'download');
   button.type = 'button';
   button.setAttribute('aria-label', 'Download ' + file.name);
   button.addEventListener('click', () => {
@@ -201,10 +215,10 @@ function imagePreview(source, name) {
 function pdfPreview(card, url, name) {
   const wrap = node('section', 'studio-pdf-preview');
   wrap.setAttribute('aria-label', name + ' PDF preview');
-  const controls = node('div', 'studio-pdf-actions');
-  const back = node('button', 'studio-pdf-control', 'Previous');
+  const controls = node('div', 'studio-pdf-actions axis-island');
+  const back = iconControl(node('button', 'studio-pdf-control'), 'previous', 'Previous page', '‹');
   const pageText = node('output', '', 'Loading PDF…');
-  const next = node('button', 'studio-pdf-control', 'Next');
+  const next = iconControl(node('button', 'studio-pdf-control'), 'next', 'Next page', '›');
   back.type = next.type = 'button';
   back.setAttribute('aria-label', 'Previous page of ' + name);
   next.setAttribute('aria-label', 'Next page of ' + name);
@@ -309,7 +323,7 @@ function pdfPreview(card, url, name) {
 }
 
 function expandControl(card, file, source, kind, makePreview) {
-  const button = node('button', 'studio-file-link', 'Expand preview');
+  const button = iconControl(node('button', 'studio-file-link'), 'expand', 'Expand preview', '⛶');
   button.type = 'button';
   button.setAttribute('aria-haspopup', 'dialog');
   button.addEventListener('click', () => {
@@ -318,10 +332,10 @@ function expandControl(card, file, source, kind, makePreview) {
     if (card.closest('.artifact-panel')) dialog.dataset.review = '';
     const bar = node('div', 'studio-preview-toolbar');
     const title = node('h2', 'studio-preview-title', file.name);
-    const controls = node('div', 'studio-file-actions');
+    const controls = node('div', 'studio-file-actions axis-island');
     const download = downloadControl(file, source, kind);
     if (download) controls.append(download);
-    const close = node('button', 'studio-file-link', 'Close preview');
+    const close = iconControl(node('button', 'studio-file-link'), 'close', 'Close preview', '×');
     close.type = 'button';
     close.autofocus = true;
     close.addEventListener('click', () => dialog.close());

@@ -3,25 +3,27 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f4f7fd">
+    <meta name="theme-color" content="#eef1fa">
     <meta name="description" content="Happy Hacksgiving from Axis Agent. Meet the judges, then explore how a team of AI agents takes a goal from delegation to delivery.">
     <title>Happy Hacksgiving! · Axis Agent</title>
     <link rel="preload" href="/hacksgiving/axis-orbits.webp" as="image">
     <link rel="stylesheet" href="/home.css">
     <script type="module" src="/home.js"></script>
+    <link rel="stylesheet" href="/axis-ui.css">
+    <script type="module" src="/axis-ui.js"></script>
   </head>
-  <body>
+  <body class="axis-page axis-home-page">
     <a class="skip-link" href="#main">Skip to content</a>
-    <header class="site-header">
-      <div class="wrap header-inner">
-        <a class="wordmark" href="/" aria-label="Axis Agent home">
-          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span>Axis Agent</span>
+
+    <header class="axis-header">
+      <div class="axis-header-inner">
+        <a class="axis-island axis-brand" href="/" aria-label="Axis Agent home">
+          <span class="axis-emblem" data-icon="brand" aria-hidden="true"></span><span>Axis Agent</span>
         </a>
-        <nav class="site-nav" aria-label="Primary">
-          <a href="#judges">Judges</a>
-          <a href="/studio">Studio</a>
-          <a href="/review">Run review</a>
+        <nav class="axis-island axis-nav" aria-label="Primary navigation">
+          <a class="axis-icon-button" href="/" aria-label="Home" aria-current="page" data-icon="home" data-tip><span class="axis-icon-fallback">Home</span></a>
+          <a class="axis-icon-button" href="/studio" aria-label="Studio" data-icon="studio" data-tip><span class="axis-icon-fallback">Studio</span></a>
+          <a class="axis-icon-button" href="/review" aria-label="Run review" data-icon="review" data-tip><span class="axis-icon-fallback">Run review</span></a>
         </nav>
       </div>
     </header>
@@ -32,9 +34,10 @@
           <p class="welcome-edition"><span aria-hidden="true"></span> Fly.io Hacksgiving 2026</p>
           <h1 id="welcome-title">Happy <em>Hacksgiving!</em></h1>
           <p class="welcome-copy">Welcome to Axis Agent, a workspace where AI specialists work together toward one goal.</p>
-          <div class="actions welcome-actions">
-            <a class="action primary" href="/studio">Open Studio <span aria-hidden="true">→</span></a>
-            <a class="action secondary" href="/review">Explore a run <span aria-hidden="true">↗</span></a>
+          <div class="actions welcome-actions axis-island" role="group" aria-label="Explore Axis Agent">
+            <a class="action primary" href="/studio">Open Studio <span data-icon="studio" aria-hidden="true"><span class="axis-icon-fallback">→</span></span></a>
+            <a class="action secondary" href="/review">Explore a run <span data-icon="external" aria-hidden="true"><span class="axis-icon-fallback">↗</span></span></a>
+            <a class="welcome-jump axis-icon-button" href="#judges" data-icon="judges" data-tip aria-label="Meet the judges"><span class="axis-icon-fallback" aria-hidden="true">↓</span></a>
           </div>
         </div>
       </section>
@@ -46,7 +49,7 @@
             <h2 id="judges-title">Thank you for your time.</h2>
             <p class="judges-copy">We’re glad to share what we built on Fly Sprites this week.</p>
           </div>
-          <a class="judges-source" href="https://fly.io/hacksgiving/">Official judge lineup <span aria-hidden="true">↗</span></a>
+          <a class="judges-source" href="https://fly.io/hacksgiving/">Official judge lineup <span data-icon="external" aria-hidden="true"><span class="axis-icon-fallback">↗</span></span></a>
         </header>
         <ul class="judges-grid" aria-label="Hacksgiving judges">
           <li class="judge-card">
@@ -112,11 +115,11 @@
               <span><strong id="tool-count"></strong> <span id="tool-unit">tool calls</span></span>
             </div>
             <p id="graph-event" class="graph-event">Waiting for run data</p>
-            <div class="graph-actions">
-              <button class="replay-button" id="replay-button" type="button" hidden>
-                <span class="replay-icon" aria-hidden="true"></span><span id="replay-label">Replay run</span>
+            <div class="graph-actions axis-island" role="group" aria-label="Preview controls">
+              <button class="replay-button axis-icon-button" id="replay-button" type="button" data-icon="replay" data-tip aria-label="Replay run" hidden>
+                <span class="axis-icon-fallback" aria-hidden="true">↻</span><span id="replay-label" class="sr-only">Replay run</span>
               </button>
-              <a class="graph-link" href="/studio">View in Studio <span aria-hidden="true">↗</span></a>
+              <a class="graph-link axis-icon-button" href="/studio" data-icon="expand" data-tip aria-label="View in Studio"><span class="axis-icon-fallback" aria-hidden="true">↗</span></a>
             </div>
           </figcaption>
         </figure>
@@ -128,20 +131,20 @@
         </header>
         <ol class="workflow-stages">
           <li class="stage">
-            <h3>Plan and delegate</h3>
+            <h3><span data-icon="layers" aria-hidden="true"></span>Plan and delegate</h3>
             <p id="stage-plan" class="stage-result">No assignments recorded</p>
             <p id="stage-depth" class="stage-detail" hidden></p>
           </li>
           <li class="stage">
-            <h3>Work in parallel</h3>
+            <h3><span data-icon="activity" aria-hidden="true"></span>Work in parallel</h3>
             <p id="stage-work" class="stage-result">No specialist activity</p>
             <p id="stage-source" class="stage-detail" hidden></p>
           </li>
           <li class="stage">
-            <h3>Check and deliver</h3>
+            <h3><span data-icon="check" aria-hidden="true"></span>Check and deliver</h3>
             <p id="stage-check" class="stage-result">No verified output</p>
             <p id="stage-file" class="stage-detail" hidden></p>
-            <a id="stage-open-file" class="stage-link" href="/review#artifact-panel" hidden>Open saved file <span aria-hidden="true">↗</span></a>
+            <a id="stage-open-file" class="stage-link" href="/review#artifact-panel" hidden>Open saved file <span data-icon="external" aria-hidden="true"><span class="axis-icon-fallback">↗</span></span></a>
           </li>
         </ol>
       </section>

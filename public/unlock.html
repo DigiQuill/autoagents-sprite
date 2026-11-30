@@ -3,26 +3,33 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f4f7fd">
+    <meta name="theme-color" content="#eef1fa">
     <meta name="robots" content="noindex">
     <title>Unlock Axis Agent</title>
     <link rel="stylesheet" href="/unlock.css">
+    <link rel="stylesheet" href="/axis-ui.css">
+    <script type="module" src="/axis-ui.js"></script>
   </head>
-  <body>
+  <body class="axis-page axis-unlock-page unlock-page">
     <main class="unlock-card" aria-labelledby="unlock-title">
-      <div class="wordmark">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div class="unlock-brand">
+        <span class="axis-emblem" data-icon="brand" aria-hidden="true"><span class="axis-icon-fallback unlock-brand-fallback"><i></i><i></i><i></i></span></span>
         <span>Axis Agent</span>
       </div>
+      <span class="unlock-lock" data-icon="lock" aria-hidden="true"><span class="axis-icon-fallback">◆</span></span>
       <h1 id="unlock-title">Unlock the workspace</h1>
       <p class="intro">Enter the site password to access Axis Agent and start a run.</p>
       <form action="/unlock" method="post">
         <input type="hidden" name="returnTo" value="{{RETURN_TO}}">
         <label for="password">Site password</label>
-        <input id="password" name="password" type="password" autocomplete="current-password"
-          autocapitalize="none" spellcheck="false" aria-describedby="unlock-error" maxlength="256" required autofocus>
+        <div class="unlock-input">
+          <input id="password" name="password" type="password" autocomplete="current-password"
+            autocapitalize="none" spellcheck="false" aria-describedby="unlock-error" maxlength="256" required autofocus>
+          <button class="unlock-visibility axis-icon-button" type="button" data-password-toggle data-icon="eye" data-tip
+            aria-label="Show password" aria-controls="password" hidden><span class="axis-icon-fallback" aria-hidden="true">◉</span></button>
+        </div>
         <p class="error" id="unlock-error" role="alert">{{ERROR}}</p>
-        <button type="submit">Unlock Axis Agent <span aria-hidden="true">→</span></button>
+        <button class="unlock-submit" type="submit">Unlock Axis Agent <span data-icon="send" aria-hidden="true"><span class="axis-icon-fallback">→</span></span></button>
       </form>
     </main>
   </body>

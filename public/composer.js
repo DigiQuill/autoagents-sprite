@@ -75,9 +75,16 @@ function renderAttachments() {
     size.className = 'composer-file-size';
     size.textContent = sizeLabel(file.size);
     const remove = document.createElement('button');
-    remove.className = 'composer-file-remove';
+    remove.className = 'composer-file-remove axis-icon-button';
     remove.type = 'button';
-    remove.textContent = '×';
+    remove.dataset.icon = 'close';
+    remove.dataset.tip = 'Remove attachment';
+    remove.title = 'Remove attachment';
+    const glyph = document.createElement('span');
+    glyph.className = 'axis-icon-fallback';
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.textContent = '×';
+    remove.append(glyph);
     remove.setAttribute('aria-label', 'Remove ' + file.name);
     remove.addEventListener('click', () => {
       attached.splice(attached.indexOf(file), 1);

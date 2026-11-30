@@ -16,6 +16,13 @@ function element(tag, className, text) {
   return item;
 }
 
+function icon(name, className) {
+  const item = element("span", className);
+  item.dataset.icon = name;
+  item.setAttribute("aria-hidden", "true");
+  return item;
+}
+
 function title(value) {
   const words = String(value || "").trim().replace(/[._-]+/g, " ").replace(/\bgithub\b/gi, "GitHub");
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -78,6 +85,7 @@ function sourceLink(value) {
     url.search = "";
     const link = element("a", "text-link", "Open source");
     link.href = url.href;
+    link.append(icon("external"));
     return link;
   } catch {
     return null;
@@ -104,12 +112,13 @@ function renderResult(container, result) {
 
 function renderDetail(node) {
   ui["detail-status"].replaceChildren(badge(node.status));
-  const heading = element("h3", null, node.title || "Agent");
-  ui.detail.replaceChildren(heading);
-  addField(ui.detail, "Assignment", node.assignment);
+  const copy = element("div", "detail-copy");
+  copy.append(element("h3", null, node.title || "Agent"));
+  addField(copy, "Assignment", node.assignment);
   const result = element("div");
   renderResult(result, node.result);
-  ui.detail.append(element("h4", null, "Recorded result"), result);
+  copy.append(element("h4", null, "Recorded result"), result);
+  ui.detail.replaceChildren(copy);
 }
 
 function renderTree(nodes) {
@@ -157,11 +166,17 @@ function renderTree(nodes) {
       if (sublist?.childElementCount) {
         const toggle = element("button", "tree-toggle");
         toggle.type = "button";
-        toggle.setAttribute("aria-expanded", "true");
-        toggle.setAttribute("aria-label", "Toggle child agents for " + name);
+        toggle.dataset.icon = "chevron";
+        toggle.dataset.tip = "";
+        toggle.append(element("span", "axis-icon-fallback", "›"));
+        function describeToggle() {
+          toggle.setAttribute("aria-expanded", String(!sublist.hidden));
+          toggle.setAttribute("aria-label", (sublist.hidden ? "Expand" : "Collapse") + " child agents for " + name);
+        }
+        describeToggle();
         toggle.addEventListener("click", () => {
           sublist.hidden = !sublist.hidden;
-          toggle.setAttribute("aria-expanded", String(!sublist.hidden));
+          describeToggle();
         });
         row.append(toggle, button);
         item.append(row, sublist);
@@ -185,19 +200,24 @@ function evidenceDetail(event, nodesById) {
   const node = nodesById.get(event.nodeId);
   const time = formatTime(event.time ?? event.at ?? event.timestamp);
   const details = element("details");
-  const summary = element("summary", null, label || "Recorded event");
+  const summary = element("summary");
+  const summaryCopy = element("span");
+  summaryCopy.append(element("span", "record-label", label || "Recorded event"));
   const meta = [data.actor === "runtime" ? "Runtime check" : node?.title, time].filter(Boolean).join(" · ");
-  if (meta) summary.append(element("span", "event-meta", meta));
-  details.append(summary);
+  if (meta) summaryCopy.append(element("span", "event-meta", meta));
+  const kind = /verification|verify|check/i.test(label) ? "check" : "activity";
+  summary.append(icon(kind, "record-icon"), summaryCopy, icon("chevron", "record-chevron"));
+  const body = element("div", "record-body");
+  details.append(summary, body);
 
   const message = display(data.summary ?? data.message ?? data.error);
-  if (message) details.append(element("p", "event-message", message));
+  if (message) body.append(element("p", "event-message", message));
   const receipt = data.result ?? data.output ?? data.evidence ?? data.details;
   const link = sourceLink(receipt?.sourceUrl ?? receipt?.url);
-  if (link) details.append(link);
+  if (link) body.append(link);
   const output = display(receipt);
-  if (output) details.append(element("pre", "payload", output));
-  if (!message && !output) details.append(element("p", "event-message muted", "The run recorded this event."));
+  if (output) body.append(element("pre", "payload", output));
+  if (!message && !output) body.append(element("p", "event-message muted", "The run recorded this event."));
   return details;
 }
 
@@ -260,6 +280,19 @@ function renderArtifacts(artifacts) {
   renderStudioFiles(ui["artifact-list"], files);
 }
 
+function indicateSection() {
+  const requested = window.location.hash;
+  let target;
+  for (const link of ui["review-dock"].querySelectorAll("a")) {
+    const current = !link.hidden && link.hash === requested;
+    if (current) {
+      link.setAttribute("aria-current", "location");
+      target = ui[requested.slice(1)];
+    } else link.removeAttribute("aria-current");
+  }
+  return target;
+}
+
 function showRun(run) {
   const nodes = Array.isArray(run.nodes) ? run.nodes : [];
   const events = Array.isArray(run.events) ? run.events : [];
@@ -282,6 +315,8 @@ function showRun(run) {
   renderArtifacts(run.artifacts);
   ui.notice.hidden = true;
   ui.dashboard.hidden = false;
+  const target = indicateSection();
+  if (target) requestAnimationFrame(() => target.scrollIntoView({ behavior: "instant" }));
 }
 
 function showNotice(heading, message, retry = true) {
@@ -309,4 +344,5 @@ async function loadReview() {
 }
 
 ui.retry.addEventListener("click", loadReview);
+window.addEventListener("hashchange", indicateSection);
 loadReview();
