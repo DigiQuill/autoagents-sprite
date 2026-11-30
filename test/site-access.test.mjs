@@ -88,6 +88,7 @@ test('site wall protects pages and run APIs and a valid login opens the composer
   const home = await request('/');
   assert.equal(home.status, 200);
   assert.equal(home.headers.get('cache-control'), 'no-store');
+  assert.equal(home.headers.get('referrer-policy'), 'same-origin');
   assert.match(await home.text(), /action="\/unlock" method="post"/);
   for (const path of ['/studio', '/studio/', '/review', '/review/']) {
     const response = await request(path);

@@ -257,7 +257,8 @@ function redirect(res, location, status = 303, extraHeaders = {}) {
 
 function unlockPage(res, method, next, status = 200, error = '') {
   const body = unlockTemplate.replace('{{RETURN_TO}}', returnPath(next)).replace('{{ERROR}}', error);
-  res.writeHead(status, { ...headers, 'content-type': 'text/html; charset=utf-8' });
+  // Native form POSTs need a same-origin Origin header for the login check.
+  res.writeHead(status, { ...headers, 'content-type': 'text/html; charset=utf-8', 'referrer-policy': 'same-origin' });
   return res.end(method === 'HEAD' ? undefined : body);
 }
 
