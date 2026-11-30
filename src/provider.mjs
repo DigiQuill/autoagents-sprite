@@ -102,14 +102,15 @@ export function createProvider(env = process.env) {
     return {
       name: 'Ollama/' + env.MODEL_ID,
       visualInput: true,
-      async complete({ messages, signal, requiredAction, fileWork, toolSchemas = [] }) {
+      async complete({ messages, signal, requiredAction, canDelegate = true, fileWork, toolSchemas = [] }) {
         const toolVariants = toolSchemas.map(({ name, input }) => ({
           properties: { action: { const: 'tool' }, name: { const: name }, input },
           required: ['action', 'name', 'input'], additionalProperties: false,
         }));
+        const variants = [...(canDelegate ? decisionVariants : decisionVariants.slice(1)), ...toolVariants];
         const format = requiredAction === 'delegate'
           ? { type: 'object', ...decisionVariants[0] }
-          : { type: 'object', oneOf: [...decisionVariants, ...toolVariants] };
+          : { type: 'object', ...(variants.length === 1 ? variants[0] : { oneOf: variants }) };
         const response = await requestOllama({
           method: 'POST',
           headers: { 'content-type': 'application/json' },

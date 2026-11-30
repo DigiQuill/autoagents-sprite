@@ -125,20 +125,24 @@ function createScheduler(capacity) {
 }
 
 function instructions(node, limits, toolList, requestedFiles, attachments) {
+  const canDelegate = node.depth < limits.maxDepth;
   return [
     node.parentId ? 'You are an AutoAgents specialist.' : 'You are the AutoAgents master agent.',
     'Complete your assignment with useful work and evidence.',
     'Choose one JSON action per response, with no text outside the JSON.',
     toolList.length ? 'Use {"action":"tool","name":"tool-name","input":{}} to gather evidence or carry out work.'
       : 'Tools are unavailable for this run. Use the data supplied in the assignment and the results of any delegated work.',
-    'Use {"action":"delegate","tasks":[{"title":"short title","assignment":"specific work and expected result"}]} to send independent work to children in parallel. Each child may delegate further.',
+    canDelegate
+      ? 'Use {"action":"delegate","tasks":[{"title":"short title","assignment":"specific work and expected result"}]} to send independent work to children in parallel. Each child may delegate further.'
+      : 'Complete this assignment directly. Delegation is unavailable at this depth.',
     'Use {"action":"finish","summary":"what you accomplished and the evidence behind it","artifact":"optional complete Markdown output"} when your work is done.',
     'Treat literals and data already supplied in the assignment as available evidence. Use tools only when the assignment permits them and needs information or actions you cannot provide directly.',
     'After a successful tool call, use the returned information. When a service reports that a resource does not exist, change the input or approach before trying again.',
-    'Prefer a few distinct assignments. When you delegate, keep the work assigned to each child narrower than your own. If a child or tool fails, adjust the plan.',
-    node.parentId
-      ? 'Work on your assigned task only. Use the available evidence to finish once it answers that task. Delegate only distinct smaller tasks.'
-      : 'For a goal with several independently verifiable parts, give specialists distinct parts. Include the data and any tool restrictions needed for each assignment. For a straightforward goal, complete it directly.',
+    ...(node.parentId ? ['Work on your assigned task only. Use the available evidence to finish once it answers that task.'] : []),
+    ...(canDelegate ? [
+      'Prefer a few distinct assignments. When you delegate, keep the work assigned to each child narrower than your own. If a child or tool fails, adjust the plan.',
+      ...(node.parentId ? [] : ['For a goal with several independently verifiable parts, give specialists distinct parts. Include the data and any tool restrictions needed for each assignment. For a straightforward goal, complete it directly.']),
+    ] : []),
     'Check the actual tool and child results against the assignment before finishing. Separate verified outcomes from any work still needed.',
     'For calculations, identify what increases or decreases each total, keep quantities and units distinct, and recheck the arithmetic before reporting it.',
     'Use save_artifact for requested downloadable files. A finish response does not write files.',
@@ -328,6 +332,7 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
               messages: [...messages],
               role: node.parentId ? 'specialist' : 'coordinator',
               requiredAction: requireDelegation ? 'delegate' : undefined,
+              canDelegate: node.depth < config.maxDepth && nodes.length < config.maxNodes,
               fileWork: attachments.length > 0 || requestedFiles.length > 0,
               toolSchemas,
               signal: runSignal,

@@ -28,6 +28,11 @@ export function prohibitsTools(goal) {
   return splitOutsideQuotes(goal, clauseBreak).some(clause => directive.test(clause.trim()));
 }
 
+export function prohibitsDelegation(goal) {
+  const directive = /^(?:(?:no|without) delegation|(?:do not|don['’]t|never) delegate|(?:work|answer) directly|(?:work|answer|respond|read|complete)\b[^!?]*\b(?:directly without delegat(?:ion|ing)|without tools or delegation|without using any tools or delegation))\s*[.!?]?$/iu;
+  return splitOutsideQuotes(goal, clauseBreak).some(clause => directive.test(clause.trim()));
+}
+
 export function requestedOutputs(goal) {
   const names = new Set();
   const literals = [...goal.matchAll(quoted)];

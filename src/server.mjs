@@ -11,7 +11,7 @@ import { createSiteSessions } from './site-session.mjs';
 import { createTools } from './tools.mjs';
 import { prepareAttachments } from './attachments.mjs';
 import { artifactType, listRunArtifacts, maxUploadBodyBytes, readArtifact, readInput, storeRunInputs } from './run-files.mjs';
-import { prohibitsTools, requestedOutputs } from './requested-outputs.mjs';
+import { prohibitsDelegation, prohibitsTools, requestedOutputs } from './requested-outputs.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
 const port = Number(process.env.PORT || 8080);
@@ -193,7 +193,11 @@ async function execute(run, attachments) {
       goal: run.goal,
       complete: provider.complete,
       tools: run.deliverable ? { github_read: tools.github_read } : tools,
-      limits: run.studioSession ? { ...limits, minCompletedDepth: 0, ...(attachments.length || requestedFiles.length ? { maxTurns: 15 } : {}) } : limits,
+      limits: run.studioSession ? {
+        ...limits, minCompletedDepth: 0,
+        ...(prohibitsDelegation(run.goal) && { maxDepth: 0 }),
+        ...(attachments.length || requestedFiles.length ? { maxTurns: 15 } : {}),
+      } : limits,
       requestedFiles,
       attachments: attachments.map(({ id, name, sections, mime }) => ({ id, name, mime, sections: sections.length })),
       signal: controller.signal,

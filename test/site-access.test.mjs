@@ -86,6 +86,17 @@ function compose(request, body, cookie) {
   });
 }
 
+async function waitForRun(request, id, headers) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const response = await request('/api/studio?run=' + id, { headers });
+    assert.equal(response.status, 200);
+    const { current } = await response.json();
+    if (current.status !== 'running') return current;
+    await setTimeout(50);
+  }
+  assert.fail('Studio run did not reach a terminal state');
+}
+
 test('site wall protects pages and run APIs and a valid login opens the composer', { timeout: 10_000 }, async t => {
   const request = await startServer(t);
 
@@ -200,17 +211,37 @@ test('private Studio keeps explicit no-tool instructions in every delegation', {
   const started = await compose(request, { goal: 'Delegate the identifier. No tools.' }, cookie);
   assert.equal(started.status, 202);
   const { id } = await started.json();
-  let run;
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const response = await request('/api/studio?run=' + id, { headers: { Cookie: cookie } });
-    ({ current: run } = await response.json());
-    if (run.status !== 'running') break;
-    await setTimeout(40);
-  }
+  const run = await waitForRun(request, id, { Cookie: cookie });
   assert.equal(run.status, 'completed');
   assert.equal(run.nodes.length, 2);
   assert.ok(run.nodes.every(node => node.status === 'completed' && node.result.summary === 'VIOLET-83'));
   assert.equal(run.events.some(event => event.type === 'tool.started'), false);
+});
+
+test('private Studio can work directly with tools while delegation stays disabled', { timeout: 10_000 }, async t => {
+  const request = await startServer(t, `
+    let turn = 0;
+    globalThis.fetch = async (url, options) => {
+      const { format } = JSON.parse(options.body);
+      const actions = format.oneOf.map(variant => variant.properties.action.const);
+      if (actions.includes('delegate') || !actions.includes('tool')) return new Response(null, { status: 422 });
+      const decisions = [
+        { action: 'delegate', tasks: [{ title: 'Unexpected', assignment: 'Create the file' }] },
+        { action: 'tool', name: 'save_artifact', input: { name: 'sample.txt', content: 'Worked directly.' } },
+        { action: 'finish', summary: 'Saved sample.txt directly.' },
+      ];
+      return Response.json({ message: { content: JSON.stringify(decisions[turn++]) } });
+    };
+  `);
+  const loginResponse = await login(request, password, '/studio');
+  const [cookie] = loginResponse.headers.get('set-cookie').split(';');
+  const started = await compose(request, { goal: 'Work directly. Save sample.txt.' }, cookie);
+  assert.equal(started.status, 202);
+  const { id } = await started.json();
+  const run = await waitForRun(request, id, { Cookie: cookie });
+  assert.equal(run.status, 'completed');
+  assert.equal(run.nodes.length, 1);
+  assert.equal(run.artifacts[0].name, 'sample.txt');
 });
 
 test('private Studio uploads reach the model and return downloadable verified document formats', { timeout: 20_000 }, async t => {
@@ -265,12 +296,7 @@ test('private Studio uploads reach the model and return downloadable verified do
   }, cookie);
   assert.equal(start.status, 202);
   const { id } = await start.json();
-  let run;
-  for (let attempt = 0; attempt < 80; attempt++) {
-    ({ current: run } = await (await request('/api/studio?run=' + id, { headers })).json());
-    if (run.status !== 'running') break;
-    await setTimeout(50);
-  }
+  const run = await waitForRun(request, id, headers);
   assert.equal(run.status, 'completed', run.error);
   assert.deepEqual(run.attachments.map(item => item.name), attachments.map(item => item.name));
   assert.deepEqual(run.artifacts.map(item => item.name).sort(), ['report.docx', 'report.pdf', 'report.xlsx']);

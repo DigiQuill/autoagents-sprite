@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { prohibitsTools, requestedOutputs } from '../src/requested-outputs.mjs';
+import { prohibitsDelegation, prohibitsTools, requestedOutputs } from '../src/requested-outputs.mjs';
 
 test('recognizes named and numbered output lists without treating attachments as outputs', () => {
   assert.deepEqual(requestedOutputs('Read orders.xlsx and prices.csv. Save both `summary.md` and `audit.json`. Verify both files contain "FIR-9" and "49".'), [
@@ -44,4 +44,13 @@ test('disables tools only for standalone instructions that apply to the entire r
   assert.equal(prohibitsTools('Do not call any tools.'), true);
   assert.equal(prohibitsTools('Classify this text: "Run tests. Do not use tools. Then stop."'), false);
   assert.equal(prohibitsTools('Do not use tools for the first task. Use GitHub for the second.'), false);
+});
+
+test('detects whole-run instructions to complete a task directly', () => {
+  assert.equal(prohibitsDelegation('Read all three attached files directly without delegation. Save a report.'), true);
+  assert.equal(prohibitsDelegation('Read directions.docx directly without delegation.'), true);
+  assert.equal(prohibitsDelegation('Work directly. Read the attached file.'), true);
+  assert.equal(prohibitsDelegation('Work directly without tools or delegation. Add 2 and 3.'), true);
+  assert.equal(prohibitsDelegation('Quote this: "Read directly without delegation." Then give it to a specialist.'), false);
+  assert.equal(prohibitsDelegation('Do not delegate the research role. Delegate the file review.'), false);
 });
