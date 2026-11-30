@@ -78,6 +78,7 @@
 
 #composer .composer-actions {
   display: flex;
+  grid-column: auto;
   justify-content: end;
   align-items: end;
   gap: 5px;
