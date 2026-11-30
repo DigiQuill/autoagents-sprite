@@ -64,7 +64,7 @@ test('PDF exports keep mixed Chinese, Japanese, Korean, Greek and Cyrillic text 
   try {
     const pdf = await loading.promise;
     const page = await pdf.getPage(1);
-    const contents = (await page.getTextContent()).items.map(item => item.str).join(' ').normalize('NFC');
+    const contents = (await page.getTextContent()).items.map(item => item.str).join(' ');
     assert.match(contents, /中文報告, 日本語, 한국어/);
     assert.match(contents, /Café Español Ελληνικά Україна 中文 日本語 한국어/);
     assert.match(contents, /臺灣 こんにちは 한글/);

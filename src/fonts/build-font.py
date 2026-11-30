@@ -24,6 +24,7 @@ def static_subset(font, destination, axes, characters):
 def build(east_asian_path, european_path, output_path):
     east_asian = TTFont(east_asian_path, recalcTimestamp=False)
     european = TTFont(european_path, recalcTimestamp=False)
+    upstream_date = max(east_asian['head'].modified, european['head'].modified)
     east_asian_characters = set(east_asian.getBestCmap())
     european_characters = set(european.getBestCmap()) - east_asian_characters
     with TemporaryDirectory() as temporary:
@@ -40,6 +41,7 @@ def build(east_asian_path, european_path, output_path):
         combined['name'].removeNames(nameID=name_id)
         combined['name'].setName(value, name_id, 3, 1, 0x409)
         combined['name'].setName(value, name_id, 1, 0, 0)
+    combined['head'].created = combined['head'].modified = upstream_date
     combined.recalcTimestamp = False
     combined.save(output_path)
 
