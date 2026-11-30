@@ -96,22 +96,42 @@ function pipeCells(line) {
   return cells.length ? cells : null;
 }
 
-function documentPreview(text, name) {
-  const paper = node('article', 'studio-file-document');
-  const lines = text.slice(0, previewLimit).split(/\r?\n/);
-  let paragraph = [], list, fence;
+export function documentPreview(text, name, { className = 'studio-file-document', formatInline = false, limit = previewLimit } = {}) {
+  const paper = node('article', className);
+  const lines = text.slice(0, limit).split(/\r?\n/);
+  let paragraph = [], list, fence, code;
+  const textNode = (tag, value) => {
+    if (!formatInline) return node(tag, '', value);
+    const body = node(tag);
+    const parts = value.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g);
+    for (const [index, part] of parts.entries()) {
+      if (index % 2 === 0) body.append(part);
+      else if (part.startsWith('**')) body.append(node('strong', '', part.slice(2, -2)));
+      else body.append(node('code', '', part.slice(1, -1)));
+    }
+    return body;
+  };
   const flush = () => {
-    if (paragraph.length) paper.append(node('p', '', paragraph.join('\n')));
+    if (paragraph.length) paper.append(textNode('p', paragraph.join('\n')));
     paragraph = [];
+  };
+  const flushCode = () => {
+    const block = node('pre');
+    block.append(node('code', '', code.join('\n')));
+    paper.append(block);
+    code = null;
   };
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     const marker = line.match(/^ {0,3}(\x60{3,}|~{3,})/);
     if (fence || marker) {
-      if (!fence) fence = marker[1];
-      else if (marker?.[1][0] === fence[0] && marker[1].length >= fence.length && !line.slice(marker[0].length).trim()) fence = null;
+      const closes = fence && marker?.[1][0] === fence[0] && marker[1].length >= fence.length && !line.slice(marker[0].length).trim();
+      if (!formatInline) paragraph.push(line);
+      else if (!fence) { flush(); code = []; }
+      else if (closes) flushCode();
+      else code.push(line);
+      fence = closes ? null : fence ?? marker[1];
       list = undefined;
-      paragraph.push(line);
       continue;
     }
     const columns = pipeCells(line);
@@ -136,7 +156,7 @@ function documentPreview(text, name) {
     if (heading || !line.trim()) {
       flush();
       list = undefined;
-      if (heading) paper.append(node(heading[1].length === 1 ? 'h3' : 'h4', '', heading[2]));
+      if (heading) paper.append(textNode(heading[1].length === 1 ? 'h3' : 'h4', heading[2]));
     } else if (item) {
       flush();
       const tag = /^\d/.test(item[1]) ? 'ol' : 'ul';
@@ -144,13 +164,14 @@ function documentPreview(text, name) {
         list = node(tag);
         paper.append(list);
       }
-      list.append(node('li', '', item[2]));
+      list.append(textNode('li', item[2]));
     } else {
       list = undefined;
       paragraph.push(line);
     }
   }
   flush();
+  if (code) flushCode();
   return paper;
 }
 

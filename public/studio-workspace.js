@@ -1,6 +1,7 @@
 const workspace = document.querySelector('.studio-workspace');
 const stage = document.getElementById('graph-viewport');
 const composer = document.querySelector('.studio-composer-slot');
+const composerForm = document.getElementById('composer');
 const draft = document.getElementById('composer-goal');
 const hud = document.querySelector('.studio-hud');
 const inspector = document.getElementById('studio-inspector');
@@ -122,7 +123,7 @@ panelChanges.observe(agentInspector, { attributes: true, attributeFilter: ['hidd
 for (const tab of inspectorTabs) panelChanges.observe(tab, { attributes: true, attributeFilter: ['aria-selected'] });
 
 function syncWorkspaceLayout() {
-  const height = Math.round(composer.getBoundingClientRect().height);
+  const height = Math.round(composerForm.getBoundingClientRect().height);
   const workspaceBottom = workspace.getBoundingClientRect().bottom;
   const keyboardOverlap = viewport?.scale === 1 && workspace.contains(document.activeElement)
     ? Math.max(0, workspaceBottom - viewport.height - viewport.offsetTop)
@@ -141,6 +142,7 @@ function syncWorkspaceLayout() {
 
 const sizes = new ResizeObserver(syncWorkspaceLayout);
 sizes.observe(composer);
+sizes.observe(composerForm);
 sizes.observe(hud);
 sizes.observe(workspace);
 viewport?.addEventListener('resize', syncWorkspaceLayout, { passive: true });

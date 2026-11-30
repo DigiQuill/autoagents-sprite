@@ -254,6 +254,7 @@ goal.addEventListener('keydown', (event) => {
 window.addEventListener('axis:run-updated', ({ detail }) => {
   if (!detail?.id) return;
   runInProgress = pendingStatuses.has(detail.status);
+  if (!runInProgress && status.dataset.tone === 'success') showStatus();
   renderSubmit();
 });
 window.addEventListener(watchRunKey, ({ detail }) => {

@@ -1,4 +1,4 @@
-import { renderStudioFiles } from '/studio-files.js';
+import { documentPreview, renderStudioFiles } from '/studio-files.js';
 import { createAgentInspector } from '/studio-agent-inspector.js';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map((node) => [node.id, node]));
@@ -37,6 +37,9 @@ let motionAnimate;
 let motionSpring;
 let streamSnapshotCount = 0;
 let notifiedRun;
+let replyRun;
+let replySignature;
+let announcedReply;
 import('/vendor/motion.js').then((module) => {
   motionAnimate = module.animate ?? globalThis.Motion?.animate;
   motionSpring = module.spring ?? globalThis.Motion?.spring;
@@ -620,6 +623,49 @@ function showResult(container, value) {
   field(container, 'Evidence', value.evidence, 'pre');
 }
 
+function renderRunReply(historic) {
+  const run = state.run;
+  const reply = ui['run-reply'];
+  const answerHost = ui['run-reply-answer'];
+  const summaryHost = ui['run-reply-summary-text'];
+  if (replyRun !== run?.id) {
+    replyRun = run?.id;
+    replySignature = null;
+    answerHost.replaceChildren();
+    summaryHost.replaceChildren();
+    ui['run-reply-announcement'].textContent = '';
+    reply.open = true;
+  }
+  if (historic || tone(run?.status) !== 'success') {
+    reply.hidden = true;
+    return;
+  }
+
+  const result = run.result;
+  const answerValue = typeof result === 'string' ? result : result?.artifact ?? result?.output ?? result?.deliverable;
+  const answer = (typeof answerValue === 'string' ? answerValue : pretty(answerValue)).trim();
+  const summary = pretty(result?.summary ?? result?.description).trim();
+  const showSummary = Boolean(summary && answer !== summary);
+  const fileCount = run.artifacts?.length ?? 0;
+  const signature = JSON.stringify([answer, summary, fileCount]);
+  if (signature !== replySignature) {
+    replySignature = signature;
+    const formatting = { className: 'studio-reply-rich', formatInline: true, limit: 40_000 };
+    answerHost.replaceChildren(...(answer ? [documentPreview(answer, 'Result', formatting)] : []));
+    summaryHost.replaceChildren(...(showSummary ? [documentPreview(summary, 'Summary', formatting)] : []));
+    answerHost.hidden = !answer;
+    ui['run-reply-summary'].hidden = !showSummary;
+    ui['run-reply-summary-label'].hidden = !answer;
+    ui['run-reply-files'].hidden = !fileCount;
+    setText(ui['run-reply-files-label'], fileCount === 1 ? 'View file' : `View ${fileCount} files`);
+  }
+  reply.hidden = !(answer || showSummary || fileCount);
+  if (!reply.hidden && announcedReply !== run.id) {
+    announcedReply = run.id;
+    setText(ui['run-reply-announcement'], 'Axis Agent’s reply is ready.');
+  }
+}
+
 function linkTo(value) {
   if (typeof value !== 'string') return null;
   try {
@@ -987,6 +1033,7 @@ function paint() {
     syncGraph(nodes, phases, moving);
   }
   if (ui['activity-journal'].open) syncActivity(visible, nodes, following);
+  renderRunReply(historic);
   renderInspector(nodes, visible, following);
   state.signals.splice(0).forEach((entry, index) => animateEvent(entry, Math.min(index * 27, 1350)));
 }

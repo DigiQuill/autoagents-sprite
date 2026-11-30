@@ -214,6 +214,26 @@
     </aside>
 
     <div class="studio-composer-slot">
+      <div class="studio-reply-slot">
+        <details class="studio-run-reply" id="run-reply" hidden>
+          <summary class="studio-reply-heading">
+            <span class="studio-reply-mark" aria-hidden="true"><img src="/brand/axis-mark-inverse.png" alt="" width="21" height="15"></span>
+            <span>Axis Agent</span>
+            <span class="studio-reply-chevron" data-icon="chevron-down" aria-hidden="true"><span class="axis-icon-fallback">⌄</span></span>
+          </summary>
+          <div class="studio-reply-body" tabindex="0" role="region" aria-label="Axis Agent’s reply">
+            <div id="run-reply-answer" hidden></div>
+            <div id="run-reply-summary" hidden>
+              <h2 id="run-reply-summary-label" hidden>Summary</h2>
+              <div id="run-reply-summary-text"></div>
+            </div>
+            <button class="studio-reply-files axis-icon-button" id="run-reply-files" type="button" data-workspace-panel="studio-inspector" data-workspace-tab="output" aria-controls="studio-inspector" aria-expanded="false" data-icon="output" hidden>
+              <span id="run-reply-files-label">View files</span>
+            </button>
+          </div>
+        </details>
+        <span class="sr-only" id="run-reply-announcement" role="status"></span>
+      </div>
       <form class="composer" id="composer" aria-label="Start a run">
         <div class="composer-feedback">
           <p id="composer-status" role="status" hidden></p>
