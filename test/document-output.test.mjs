@@ -59,6 +59,62 @@ test('Word exports are OOXML with readable headings and plain Unicode text', asy
   assert.match(xml, /Résumé approved/);
 });
 
+test('Markdown pipe tables become paginated PDF cells and Word table structures', async () => {
+  Object.assign(globalThis, { DOMMatrix, ImageData, Path2D });
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const rows = Array.from({ length: 58 }, (_, index) => '| Item ' + (index + 1) + ' | 12 | 84 |');
+  const content = [
+    '# Reviewed orders', '', 'Pipe | in a normal paragraph.', '',
+    '| Product | Qty | Amount |', '| :--- | ---: | :---: |',
+    '| RIVER \\| ORBIT | 3 | 26 |', ...rows,
+    '', 'End of report.',
+  ].join('\n');
+  const pdfBytes = (await renderOutput('orders.pdf', content)).bytes;
+  const loading = getDocument({ data: Uint8Array.from(pdfBytes), useSystemFonts: false });
+  try {
+    const pdf = await loading.promise;
+    assert.ok(pdf.numPages >= 2, 'a long table fits its rows onto additional pages');
+    const first = (await (await pdf.getPage(1)).getTextContent()).items;
+    const header = ['Product', 'Qty', 'Amount'].map(title => first.find(item => item.str === title));
+    assert.ok(header.every(Boolean), 'each header is rendered as its own text item');
+    assert.ok(header[0].transform[4] < header[1].transform[4] && header[1].transform[4] < header[2].transform[4]);
+    assert.match(first.map(item => item.str).join(' '), /Pipe \| in a normal paragraph/);
+    assert.match(first.map(item => item.str).join(' '), /RIVER \| ORBIT/);
+    const last = (await (await pdf.getPage(pdf.numPages)).getTextContent()).items.map(item => item.str).join(' ');
+    assert.match(last, /Product .*Qty .*Amount/);
+    assert.match(last, /Item 58/);
+    assert.match(last, /End of report/);
+    assert.doesNotMatch(first.map(item => item.str).join(' '), /:---/);
+  } finally {
+    await loading.destroy();
+  }
+  const xml = await zipEntry((await renderOutput('orders.docx', content)).bytes, 'word/document.xml');
+  assert.equal(xml.match(/<w:tbl>/g)?.length, 1);
+  assert.match(xml, /<w:tblHeader\b/);
+  assert.match(xml, /<w:tc>[\s\S]*?Product[\s\S]*?<\/w:tc>/);
+  assert.match(xml, /RIVER \| ORBIT/);
+  assert.match(xml, /Item 58/);
+  assert.doesNotMatch(xml, /:---/);
+});
+
+test('PDF continuation rows preserve the end of a table cell taller than a page', async () => {
+  Object.assign(globalThis, { DOMMatrix, ImageData, Path2D });
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const cell = 'Large entry start. ' + 'Description of a completed checkpoint. '.repeat(200) + 'Large entry end.';
+  const { bytes } = await renderOutput('single-row.pdf', 'Detail | Qty\n--- | ---:\n' + cell + ' | 7');
+  const loading = getDocument({ data: Uint8Array.from(bytes), useSystemFonts: false });
+  try {
+    const pdf = await loading.promise;
+    assert.ok(pdf.numPages > 1);
+    const pages = await Promise.all(Array.from({ length: pdf.numPages }, async (_, index) =>
+      (await (await pdf.getPage(index + 1)).getTextContent()).items.map(item => item.str).join(' ')));
+    assert.match(pages.join(' '), /Large entry start/);
+    assert.match(pages.join(' '), /Large entry end/);
+  } finally {
+    await loading.destroy();
+  }
+});
+
 test('spreadsheet downloads preserve numbers and treat formulas as text', async () => {
   const content = 'Name,Value,Notes\nEstimate,-7.25,"Coordinates,\nconfirmed"\nFormula,=SUM(A1:A2),00123';
   const result = await renderOutput('ledger.xlsx', content);

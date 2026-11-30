@@ -59,14 +59,63 @@ function downloadControl(file, source, kind) {
   return button;
 }
 
-function documentPreview(text) {
+function pipeCells(line) {
+  const trimmed = line.trim();
+  const cells = [];
+  let value = '';
+  for (let index = 0; index < trimmed.length; index += 1) {
+    const character = trimmed[index];
+    if (character === '\\' && ['\\', '|'].includes(trimmed[index + 1])) {
+      value += trimmed[++index];
+    } else if (character === '|') {
+      cells.push(value.trim());
+      value = '';
+    } else {
+      value += character;
+    }
+  }
+  if (!cells.length) return null;
+  cells.push(value.trim());
+  if (trimmed.startsWith('|')) cells.shift();
+  if (trimmed.endsWith('|') && cells.at(-1) === '') cells.pop();
+  return cells.length ? cells : null;
+}
+
+function documentPreview(text, name) {
   const paper = node('article', 'studio-file-document');
-  let paragraph = [], list;
+  const lines = text.slice(0, previewLimit).split(/\r?\n/);
+  let paragraph = [], list, fence;
   const flush = () => {
     if (paragraph.length) paper.append(node('p', '', paragraph.join('\n')));
     paragraph = [];
   };
-  for (const line of text.slice(0, previewLimit).split(/\r?\n/)) {
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const marker = line.match(/^ {0,3}(\x60{3,}|~{3,})/);
+    if (fence || marker) {
+      if (!fence) fence = marker[1];
+      else if (marker?.[1][0] === fence[0] && marker[1].length >= fence.length && !line.slice(marker[0].length).trim()) fence = null;
+      list = undefined;
+      paragraph.push(line);
+      continue;
+    }
+    const columns = pipeCells(line);
+    const divider = columns && pipeCells(lines[index + 1] ?? '');
+    if (divider && divider.length === columns.length && divider.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+      flush();
+      list = undefined;
+      const alignment = divider.map((cell) => cell.endsWith(':') ? (cell.startsWith(':') ? 'center' : 'right') : 'left');
+      const rows = [];
+      index += 1;
+      while (index + 1 < lines.length) {
+        const values = pipeCells(lines[index + 1]);
+        if (!values) break;
+        rows.push(values.slice(0, columns.length));
+        index += 1;
+      }
+      paper.append(tablePreview({ columns, rows, alignment }, name));
+      continue;
+    }
     const heading = line.match(/^\s*(#{1,6})\s+(.+)$/);
     const item = line.match(/^\s*([-*+]|\d+[.)])\s+(.+)$/);
     if (heading || !line.trim()) {
@@ -98,6 +147,7 @@ function tablePreview(preview, name) {
   const allRows = preview.rows.filter(Array.isArray);
   const rows = allRows.slice(0, 35);
   const columns = Array.isArray(preview.columns) ? preview.columns : [];
+  const alignment = preview.alignment || [];
   const columnCount = Math.min(18, Math.max(columns.length, ...rows.map((row) => row.length)));
   if (!columnCount) return null;
   const wrap = node('div', 'studio-file-table');
@@ -108,15 +158,20 @@ function tablePreview(preview, name) {
   const thead = node('thead');
   const header = node('tr');
   for (let index = 0; index < columnCount; index += 1) {
-    const th = node('th', '', cellText(columns[index]) || String.fromCharCode(65 + index));
+    const th = node('th', '', alignment.length ? cellText(columns[index]) : cellText(columns[index]) || String.fromCharCode(65 + index));
     th.scope = 'col';
+    if (alignment[index]) th.dataset.align = alignment[index];
     header.append(th);
   }
   thead.append(header);
   const tbody = node('tbody');
   for (const values of rows) {
     const row = node('tr');
-    for (let index = 0; index < columnCount; index += 1) row.append(node('td', '', cellText(values[index])));
+    for (let index = 0; index < columnCount; index += 1) {
+      const td = node('td', '', cellText(values[index]));
+      if (alignment[index]) td.dataset.align = alignment[index];
+      row.append(td);
+    }
     tbody.append(row);
   }
   table.append(thead, tbody);
@@ -313,7 +368,7 @@ export function renderStudioFiles(container, files, { kind = 'artifact' } = {}) 
       const table = Array.isArray(preview.rows) ? tablePreview(preview, file.name) : null;
       if (table || !text) return table;
       return preview.kind === 'document' || ['md', 'markdown', 'docx', 'pptx'].includes(extension)
-        ? documentPreview(text) : node('pre', 'studio-file-text', text.slice(0, previewLimit));
+        ? documentPreview(text, file.name) : node('pre', 'studio-file-text', text.slice(0, previewLimit));
     };
     const content = makePreview(card);
     const download = downloadControl(file, source, kind);

@@ -138,6 +138,7 @@ function instructions(node, limits, toolList, requestedFiles, attachments) {
       : 'For a goal with several independently verifiable parts, give specialists distinct parts. For a straightforward goal, complete it directly.',
     'Check the actual tool and child results against the assignment before finishing. Separate verified outcomes from any work still needed.',
     'Use save_artifact for requested downloadable files. A finish response does not write files.',
+    'Describe a file as verified only after verify_artifact returns a passing receipt for that file.',
     ...(!node.parentId && requestedFiles.length ? [
       'The goal explicitly requires each of these files: ' + JSON.stringify(requestedFiles) + '. Save every file with the exact name and complete contents. A child may save a required file.',
       ...(requestedFiles.some(file => file.verify) ? ['Call verify_artifact on each file marked verify after saving it. Check the requested phrases and wait for a successful receipt.'] : []),

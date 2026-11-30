@@ -1,7 +1,10 @@
 import { createRequire } from 'node:module';
 import { extname } from 'node:path';
 import { parse } from 'csv-parse/sync';
-import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
+import {
+  AlignmentType, BorderStyle, Document, HeadingLevel, Packer, Paragraph, ShadingType,
+  Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType,
+} from 'docx';
 import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 
@@ -38,9 +41,60 @@ function plainInline(text) {
     .replace(/\x60([^\x60\n]+)\x60/g, '$1');
 }
 
+function pipeCells(line = '') {
+  const source = line.trim();
+  const cells = [];
+  let cell = '';
+  let code = 0;
+  let lastPipe = -1;
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\' && ['|', '\\'].includes(source[index + 1])) {
+      cell += source[++index];
+    } else if (character === '\x60') {
+      const start = index;
+      while (source[index + 1] === '\x60') index++;
+      const length = index - start + 1;
+      code = !code ? length : code === length ? 0 : code;
+      cell += source.slice(start, index + 1);
+    } else if (character === '|' && !code) {
+      cells.push(cell.trim());
+      cell = '';
+      lastPipe = index;
+    } else {
+      cell += character;
+    }
+  }
+  if (lastPipe < 0) return null;
+  if (lastPipe !== source.length - 1) cells.push(cell.trim());
+  if (source[0] === '|') cells.shift();
+  return cells.length ? cells : null;
+}
+
+function markdownTable(lines, start) {
+  const header = pipeCells(lines[start]);
+  const divider = pipeCells(lines[start + 1]);
+  if (!header || header.length > 12 || header.length !== divider?.length ||
+      !divider.every(cell => /^:?-{3,}:?$/.test(cell))) return null;
+  const align = divider.map(cell => cell.endsWith(':') ? cell.startsWith(':') ? 'center' : 'right' : 'left');
+  const rows = [header.map(plainInline)];
+  let end = start + 1;
+  for (let index = start + 2; index < lines.length; index++) {
+    const line = lines[index];
+    if (/^\s*(?:[#>]|[-*+]\s|\x60{3,}|~{3,})/.test(line)) break;
+    const cells = pipeCells(line);
+    if (!cells || cells.length > header.length) break;
+    rows.push(header.map((_, column) => plainInline(cells[column] ?? '')));
+    end = index;
+  }
+  return { type: 'table', rows, align, end };
+}
+
 function blocks(content) {
   const result = [];
-  for (const line of cleanDocumentText(content).split('\n')) {
+  const lines = cleanDocumentText(content).split('\n');
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     const previous = result.at(-1);
     if (/^\s*(?:\x60{3,}|~{3,})/.test(line)) {
       if (previous?.type === 'code' && !previous.closed) previous.closed = true;
@@ -53,6 +107,12 @@ function blocks(content) {
     }
     if (!line.trim()) {
       result.push({ type: 'break', text: '' });
+      continue;
+    }
+    const table = markdownTable(lines, index);
+    if (table) {
+      result.push(table);
+      index = table.end;
       continue;
     }
     const heading = line.match(/^\s*(#{1,6})[ \t]+(.+)$/);
@@ -71,6 +131,74 @@ function pdfFont(filename) {
   return require.resolve('dejavu-fonts-ttf/ttf/' + filename);
 }
 
+function columnProportions({ rows, align }) {
+  const weights = align.map((_, index) => Math.max(6, ...rows.slice(0, 50).map(row => Math.min(38, row[index].length))));
+  const total = weights.reduce((sum, value) => sum + value, 0);
+  return weights.map(weight => .45 / weights.length + .55 * weight / total);
+}
+
+function splitPdfCell(text, measure, maxHeight) {
+  if (measure(text) <= maxHeight) return [text];
+  const parts = [];
+  let remaining = Array.from(text);
+  while (remaining.length) {
+    let min = 1;
+    let max = remaining.length;
+    while (min < max) {
+      const middle = Math.ceil((min + max) / 2);
+      if (measure(remaining.slice(0, middle).join('')) <= maxHeight) min = middle;
+      else max = middle - 1;
+    }
+    const split = remaining.lastIndexOf(' ', min - 1);
+    const length = min < remaining.length && split > min / 2 ? split + 1 : min;
+    parts.push(remaining.slice(0, length).join(''));
+    remaining = remaining.slice(length);
+  }
+  return parts;
+}
+
+function writePdfTable(document, table) {
+  const width = document.page.width - document.page.margins.left - document.page.margins.right;
+  const widths = columnProportions(table).map(proportion => width * proportion);
+  const padding = table.align.length > 7 ? 4 : 7;
+  const fontSize = table.align.length > 7 ? 8 : 9.5;
+  const maxHeight = document.page.contentHeight;
+  const measureCell = (text, column) => document.heightOfString(text, { width: widths[column] - padding * 2, lineGap: 2 });
+  const rows = table.rows.flatMap((row, index) => {
+    const header = index === 0;
+    document.font(header ? 'Heading' : 'Body').fontSize(fontSize);
+    const parts = row.map((cell, column) =>
+      splitPdfCell(cell, text => measureCell(text, column), maxHeight * (header ? .20 : .65)));
+    return Array.from({ length: Math.max(...parts.map(cell => cell.length)) }, (_, part) => {
+      const texts = parts.map(cell => cell[part] ?? '');
+      return {
+        height: Math.max(...texts.map(measureCell)) + padding * 2,
+        cells: texts.map(text => ({
+          text,
+          type: header ? 'TH' : 'TD',
+          font: { src: header ? 'Heading' : 'Body', size: fontSize },
+          backgroundColor: header ? accent : index % 2 === 0 ? '#f0f4fa' : '#ffffff',
+          textColor: header ? '#ffffff' : ink,
+        })),
+      };
+    });
+  });
+  const openingHeight = rows.slice(0, 2).reduce((sum, row) => sum + row.height, 0);
+  if (document.y + openingHeight > document.page.maxY()) document.addPage();
+  document.table({
+    position: { x: document.page.margins.left, y: document.y },
+    maxWidth: width,
+    headerRows: 1,
+    columnStyles: table.align.map((x, index) => ({ width: widths[index], align: { x } })),
+    defaultStyle: {
+      border: { top: 0, bottom: .4, left: 0, right: 0 }, borderColor: '#dbe3f1',
+      padding, textOptions: { lineGap: 2 },
+    },
+    data: rows.map(row => row.cells),
+  });
+  document.font('Body').fontSize(10.5).moveDown(.75);
+}
+
 function createPdf(content) {
   const document = new PDFDocument({ size: 'A4', margin: 52, info: { Creator: 'Axis Agent' } });
   return new Promise((resolve, reject) => {
@@ -83,7 +211,9 @@ function createPdf(content) {
       document.registerFont('Heading', pdfFont('DejaVuSans-Bold.ttf'));
       document.registerFont('Code', pdfFont('DejaVuSansMono.ttf'));
       for (const block of blocks(content)) {
-        if (block.type === 'heading') {
+        if (block.type === 'table') {
+          writePdfTable(document, block);
+        } else if (block.type === 'heading') {
           const size = [24, 17, 14, 12, 11, 11][block.level];
           document.font('Heading').fontSize(size).fillColor(accent);
           const height = document.heightOfString(block.text) + 22;
@@ -107,8 +237,44 @@ function createPdf(content) {
   });
 }
 
+function createDocxTable(table) {
+  // Twips within the document margins, including consumers that ignore percentage widths.
+  const widths = columnProportions(table).map(proportion => Math.floor(proportion * 9350));
+  const totalWidth = widths.reduce((sum, width) => sum + width, 0);
+  const border = { style: BorderStyle.SINGLE, color: 'DCE4F0', size: 4 };
+  const none = { style: BorderStyle.NONE };
+  const positions = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT };
+  return new Table({
+    width: { size: totalWidth, type: WidthType.DXA },
+    columnWidths: widths,
+    layout: TableLayoutType.FIXED,
+    margins: { top: 84, bottom: 84, left: 100, right: 100 },
+    borders: { top: border, bottom: border, left: none, right: none, insideHorizontal: border, insideVertical: none },
+    rows: table.rows.map((row, index) => {
+      const header = index === 0;
+      const fill = header ? accent.slice(1) : index % 2 === 0 ? 'F0F4FA' : 'FFFFFF';
+      return new TableRow({
+        tableHeader: header,
+        keepNext: header,
+        children: row.map((cell, column) => new TableCell({
+          width: { size: widths[column], type: WidthType.DXA },
+          shading: { type: ShadingType.CLEAR, fill },
+          children: [new Paragraph({
+            alignment: positions[table.align[column]],
+            spacing: { after: 0, line: 240 },
+            children: [new TextRun({
+              text: cell, bold: header, color: header ? 'FFFFFF' : ink.slice(1), size: widths.length > 7 ? 17 : 20,
+            })],
+          })],
+        })),
+      });
+    }),
+  });
+}
+
 function createDocx(content) {
   const children = blocks(content).flatMap(block => {
+    if (block.type === 'table') return [createDocxTable(block)];
     if (block.type === 'heading') return [new Paragraph({ heading: headings[block.level], text: block.text })];
     if (block.type === 'code') {
       return block.lines.map(line => new Paragraph({
@@ -202,12 +368,18 @@ function createHtml(content) {
   const body = blocks(content).map(block => {
     if (block.type === 'break') return '';
     if (block.type === 'code') return '<pre><code>' + escape(block.lines.join('\n')) + '</code></pre>';
+    if (block.type === 'table') {
+      const row = (cells, tag) => '<tr>' + cells.map((cell, column) =>
+        '<' + tag + ' style="text-align:' + block.align[column] + '">' + escape(cell) + '</' + tag + '>').join('') + '</tr>';
+      return '<div class="table"><table><thead>' + row(block.rows[0], 'th') + '</thead><tbody>' +
+        block.rows.slice(1).map(cells => row(cells, 'td')).join('') + '</tbody></table></div>';
+    }
     const tag = block.type === 'heading' ? 'h' + (block.level + 1) : 'p';
     const mark = block.type === 'bullet' ? '• ' : '';
     return '<' + tag + '>' + mark + escape(block.text) + '</' + tag + '>';
   }).join('\n');
   return Buffer.from('<!doctype html>\n<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>Axis Agent document</title><style>body{max-width:48rem;margin:2rem auto;padding:0 1.25rem;font:16px/1.55 system-ui;color:#24314d}pre{overflow:auto;padding:1rem;background:#f1f4fa}</style><main>\n' +
+    '<title>Axis Agent document</title><style>body{max-width:48rem;margin:2rem auto;padding:0 1.25rem;font:16px/1.55 system-ui;color:#24314d}pre{overflow:auto;padding:1rem;background:#f1f4fa}.table{overflow:auto}table{width:100%;border-collapse:collapse}td,th{padding:.55rem .7rem;border-bottom:1px solid #dbe3f1}th{color:#fff;background:#1f356d}tbody tr:nth-child(even){background:#f0f4fa}</style><main>\n' +
     body + '\n</main></html>\n');
 }
 
