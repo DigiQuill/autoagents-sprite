@@ -82,6 +82,10 @@
   justify-content: end;
   align-items: end;
   gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
 }
 
 #composer .composer-bar :is(.composer-attach, .composer-voice, .composer-submit) {
