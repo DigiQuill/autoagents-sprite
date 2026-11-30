@@ -1,16 +1,11 @@
 const form = document.querySelector('#composer');
 const goal = document.querySelector('#composer-goal');
-const access = document.querySelector('#composer-access');
-const code = document.querySelector('#composer-code');
 const submit = document.querySelector('#composer-submit');
 const status = document.querySelector('#composer-status');
-const retry = document.querySelector('#composer-retry');
-const publicRun = document.querySelector('#composer-public');
+const featuredRun = document.querySelector('#composer-featured');
 const watchRunKey = 'axis:watch-run';
 const lastRunKey = 'axis:last-run';
 const runIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-let available = false;
-let authorized = false;
 let busy = false;
 let visibleRun = readRun(watchRunKey);
 let lastRun = readRun(lastRunKey) ?? visibleRun;
@@ -39,16 +34,14 @@ function showStatus(text = '', tone = '') {
   status.hidden = !text;
 }
 
-function renderAccess() {
-  access.hidden = !available || authorized;
-  code.required = !access.hidden;
-  submit.disabled = busy || !available;
+function renderSubmit() {
+  submit.disabled = busy;
   form.setAttribute('aria-busy', String(busy));
 }
 
 function renderScope() {
-  publicRun.hidden = !lastRun;
-  publicRun.textContent = visibleRun ? 'View public run' : 'Return to my run';
+  featuredRun.hidden = !lastRun;
+  featuredRun.textContent = visibleRun ? 'View featured run' : 'Return to my run';
 }
 
 function selectRun(id) {
@@ -62,30 +55,9 @@ function selectRun(id) {
   window.dispatchEvent(new CustomEvent('axis:watch-run', { detail: { id } }));
 }
 
-async function checkAccess() {
-  retry.hidden = true;
-  showStatus('Checking Studio access…');
-  try {
-    const response = await fetch('/api/studio/composer', { cache: 'no-store' });
-    if (!response.ok) throw new Error('Access status unavailable.');
-    const data = await response.json();
-    if (typeof data.available !== 'boolean' || typeof data.authorized !== 'boolean') {
-      throw new Error('Invalid access status.');
-    }
-    available = data.available;
-    authorized = data.authorized;
-    showStatus(available ? '' : 'Starting a new run is unavailable right now.');
-  } catch {
-    available = false;
-    showStatus('Could not check Studio access.', 'error');
-    retry.hidden = false;
-  }
-  renderAccess();
-}
-
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (busy || !available) return;
+  if (busy) return;
   const draft = goal.value.trim();
   if (!draft) {
     showStatus('Enter a task to start a run.', 'error');
@@ -93,38 +65,33 @@ form.addEventListener('submit', async (event) => {
     return;
   }
 
-  const body = { goal: draft };
-  if (!authorized) body.accessCode = code.value.trim();
   busy = true;
-  renderAccess();
+  renderSubmit();
   showStatus('Starting your run…');
   try {
     const response = await fetch('/api/studio/compose', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ goal: draft }),
     });
+    if (response.status === 401) {
+      window.location.assign('/unlock?next=%2Fstudio');
+      return;
+    }
     const data = await response.json().catch(() => null);
     if (!response.ok || !runIdPattern.test(data?.id ?? '')) {
-      if (response.status === 401 || response.status === 403) {
-        authorized = false;
-        renderAccess();
-        code.focus();
-      }
       const message = typeof data?.error === 'string' ? data.error : data?.error?.message ?? data?.message;
       showStatus(typeof message === 'string' ? message : 'Could not start a run. Try again.', 'error');
       return;
     }
 
-    authorized = true;
-    code.value = '';
     selectRun(data.id);
     showStatus('Run started. Watch its agents below.', 'success');
   } catch {
     showStatus('Could not reach Studio. Check your connection and try again.', 'error');
   } finally {
     busy = false;
-    renderAccess();
+    renderSubmit();
   }
 });
 
@@ -143,8 +110,7 @@ goal.addEventListener('keydown', (event) => {
   }
 });
 
-retry.addEventListener('click', checkAccess);
-publicRun.addEventListener('click', () => {
+featuredRun.addEventListener('click', () => {
   selectRun(visibleRun ? null : lastRun);
   showStatus();
 });
@@ -153,9 +119,9 @@ window.addEventListener('axis:watch-run', ({ detail }) => {
     visibleRun = lastRun = null;
     saveRun(watchRunKey, null);
     saveRun(lastRunKey, null);
-    showStatus('That run is unavailable. The public run is open.');
+    showStatus('That run is unavailable. The featured run is open.');
     renderScope();
   }
 });
 renderScope();
-void checkAccess();
+renderSubmit();

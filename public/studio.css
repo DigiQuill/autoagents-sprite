@@ -88,18 +88,15 @@ a:hover { color: var(--accent-strong); }
   backdrop-filter: blur(20px);
 }
 .composer-draft, .composer-feedback { grid-column: 1 / -1; }
-.composer-draft label, .composer-access label { display: block; font-size: 13px; font-weight: 650; letter-spacing: -.012em; }
-.composer-draft label { margin: 0 5px 8px; }
-.composer textarea, .composer-access input {
+.composer-draft label { display: block; margin: 0 5px 8px; font-size: 13px; font-weight: 650; letter-spacing: -.012em; }
+.composer textarea {
   display: block; width: 100%; border: 1px solid #cbd5eb; border-radius: 15px;
   color: var(--ink); background: #fffdfdba;
-}
-.composer textarea {
   min-height: 73px; max-height: 300px; resize: vertical; padding: 11px 13px;
   font-size: 15px; line-height: 1.5;
 }
 .composer textarea::placeholder { color: var(--subtle); }
-.composer textarea:focus-visible, .composer-access input:focus-visible { outline-offset: 1px; }
+.composer textarea:focus-visible { outline-offset: 1px; }
 .composer-examples { display: flex; flex-wrap: wrap; align-self: center; gap: 6px; }
 .composer-examples button {
   min-height: 32px; padding: 4px 10px; border: 1px solid #cbd7ee;
@@ -107,10 +104,6 @@ a:hover { color: var(--accent-strong); }
 }
 .composer-examples button:hover { border-color: #a5b1db; background: var(--accent-wash); }
 .composer-actions { display: flex; flex-wrap: wrap; align-items: end; justify-content: flex-end; gap: 10px; }
-.composer:has(.composer-access:not([hidden])) :is(.composer-examples, .composer-actions) { grid-column: 1 / -1; }
-.composer-access { flex: 1 1 145px; }
-.composer-access label { margin: 0 0 3px 4px; font-size: 11px; }
-.composer-access input { min-height: 39px; padding: 5px 11px; border-radius: 12px; }
 .composer-submit {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 41px; padding: 0 15px; border: 1px solid #25345e;
   border-radius: 999px; color: #fff; background: #23335e; font-size: 13px; font-weight: 630; white-space: nowrap;
@@ -363,7 +356,6 @@ a:hover { color: var(--accent-strong); }
   .connection i { width: 6px; height: 6px; }
   .studio { padding: 30px 14px 18px; }
   .composer textarea { font-size: 16px; }
-  .composer-access input { font-size: 16px; }
   .composer :is(.composer-examples, .composer-actions) { grid-column: 1 / -1; }
   .panel { border-radius: 20px; }
   .panel-heading { padding-inline: 12px; }

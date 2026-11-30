@@ -43,15 +43,10 @@
           <button type="button" data-draft="Compare three approaches for keeping a small open-source project's documentation current. Return a concise recommendation and checklist.">Compare approaches</button>
         </div>
         <div class="composer-actions">
-          <div class="composer-access" id="composer-access" hidden>
-            <label for="composer-code">Studio access code</label>
-            <input type="password" id="composer-code" name="accessCode" maxlength="256" autocomplete="off">
-          </div>
           <button class="composer-submit" id="composer-submit" type="submit" disabled>Start run <span aria-hidden="true">↗</span></button>
         </div>
         <div class="composer-feedback">
           <p id="composer-status" role="status" hidden></p>
-          <button id="composer-retry" class="text-button" type="button" hidden>Check again</button>
         </div>
       </form>
     </div>
@@ -63,7 +58,7 @@
         <div class="run-meta">
           <span class="state" id="run-status" data-tone="waiting">Waiting</span>
           <span id="provider" class="provider" hidden></span>
-          <button id="composer-public" class="text-button" type="button" hidden>View public run</button>
+          <button id="composer-featured" class="text-button" type="button" hidden>View featured run</button>
         </div>
       </div>
       <div class="metrics" aria-label="Run metrics">

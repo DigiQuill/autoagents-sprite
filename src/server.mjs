@@ -7,7 +7,7 @@ import { runAgent } from './engine.mjs';
 import { createProvider } from './provider.mjs';
 import { holdSprite } from './sprite.mjs';
 import { createStudioFeed, studioEvent, studioRun } from './studio.mjs';
-import { createStudioSessions } from './studio-session.mjs';
+import { createSiteSessions } from './site-session.mjs';
 import { createTools } from './tools.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
@@ -20,9 +20,10 @@ if (typeof operatorToken !== 'string' || operatorToken.length < 24) {
 }
 const hash = (value) => createHash('sha256').update(value).digest();
 const operatorDigest = hash('Bearer ' + operatorToken);
-const studioSessions = createStudioSessions(process.env.STUDIO_COMPOSER_CODE, operatorToken);
-const studioOrigins = new Set(['https://axisagent.cc', 'https://mcp-autoagents-hacksgiving-b4yjd.sprites.app',
+const siteSessions = createSiteSessions(process.env.AXIS_SITE_PASSWORD, operatorToken);
+const siteOrigins = new Set(['https://axisagent.cc', 'https://mcp-autoagents-hacksgiving-b4yjd.sprites.app',
   'http://localhost:' + port, 'http://127.0.0.1:' + port]);
+const pagePaths = new Set(['/', '/studio', '/studio/', '/review', '/review/']);
 const limits = {
   maxDepth: Number(process.env.MAX_DEPTH || 3),
   minCompletedDepth: Number(process.env.MIN_COMPLETED_DEPTH || 0),
@@ -124,8 +125,9 @@ staticFiles.set('/review/', staticFiles.get('/review'));
 staticFiles.set('/vendor/motion.js', {
   body: await readFile(new URL('../node_modules/motion/dist/motion.js', import.meta.url)),
   type: 'text/javascript; charset=utf-8',
-  immutable: true,
 });
+const unlockTemplate = await readFile(new URL('../public/unlock.html', import.meta.url), 'utf8');
+const unlockStyle = await readFile(new URL('../public/unlock.css', import.meta.url));
 
 let running = false;
 function startRun(goal, attributes = {}) {
@@ -223,21 +225,61 @@ const headers = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
-  'content-security-policy': "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
 };
 function json(res, status, data, extraHeaders = {}) {
   res.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8', ...extraHeaders });
   res.end(JSON.stringify(data));
 }
-async function readJson(req) {
+async function readBody(req, maxBytes = 12_000) {
   let size = 0;
   const chunks = [];
   for await (const data of req) {
     size += data.length;
-    if (size > 12_000) throw new Error('Request exceeds 12 KiB.');
+    if (size > maxBytes) throw new Error('Request body is too large.');
     chunks.push(data);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function readJson(req) {
+  return JSON.parse(await readBody(req));
+}
+
+function returnPath(candidate) {
+  return pagePaths.has(candidate) ? candidate : '/';
+}
+
+function redirect(res, location, status = 303, extraHeaders = {}) {
+  res.writeHead(status, { ...headers, location, ...extraHeaders });
+  return res.end();
+}
+
+function unlockPage(res, method, next, status = 200, error = '') {
+  const body = unlockTemplate.replace('{{RETURN_TO}}', returnPath(next)).replace('{{ERROR}}', error);
+  res.writeHead(status, { ...headers, 'content-type': 'text/html; charset=utf-8' });
+  return res.end(method === 'HEAD' ? undefined : body);
+}
+
+async function unlock(req, res) {
+  if (req.headers.origin && !siteOrigins.has(req.headers.origin)) {
+    return json(res, 403, { error: 'Open Axis Agent directly to unlock it.' });
+  }
+  if (req.headers['content-type']?.split(';')[0].trim() !== 'application/x-www-form-urlencoded') {
+    return json(res, 415, { error: 'Submit the password from the unlock page.' });
+  }
+  let form;
+  try {
+    form = new URLSearchParams(await readBody(req, 4096));
+  } catch {
+    return json(res, 400, { error: 'The password form is too large.' });
+  }
+  const next = returnPath(form.get('returnTo'));
+  if (!siteSessions.accepts(form.get('password'))) {
+    return unlockPage(res, req.method, next, 401, 'That password didn’t match. Try again.');
+  }
+  const existing = siteSessions.read(req.headers.cookie);
+  return redirect(res, next, 303, existing ? {} : { 'set-cookie': siteSessions.issue().cookie });
 }
 
 function reviewEvent(event) {
@@ -288,22 +330,37 @@ async function serve(req, res, allowOperator) {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
     const method = req.method;
-    if (method === 'GET' || method === 'HEAD') {
+    const read = method === 'GET' || method === 'HEAD';
+    if (read && path === '/health') return json(res, 200, { status: 'ok' });
+    const operatorRoute = allowOperator && path.startsWith('/api/runs');
+    const session = siteSessions.read(req.headers.cookie);
+    if (!operatorRoute) {
+      if (path === '/unlock' && method === 'POST') return await unlock(req, res);
+      if (read && path === '/unlock.css') {
+        res.writeHead(200, { ...headers, 'content-type': 'text/css; charset=utf-8' });
+        return res.end(method === 'HEAD' ? undefined : unlockStyle);
+      }
+      if (read && path === '/unlock') {
+        const next = returnPath(url.searchParams.get('next'));
+        return session ? redirect(res, next) : unlockPage(res, method, next);
+      }
+      if (!session) {
+        if (read && path === '/') return unlockPage(res, method, '/');
+        if (read && pagePaths.has(path)) return redirect(res, '/unlock?next=' + encodeURIComponent(path), 302);
+        return path.startsWith('/api/') ? json(res, 401, { error: 'Unlock Axis Agent to continue.' })
+          : json(res, 404, { error: 'Route not found.' });
+      }
+    }
+    if (read) {
       const file = staticFiles.get(path);
       if (file) {
-        res.writeHead(200, { ...headers, 'content-type': file.type,
-          ...(file.immutable ? { 'cache-control': 'public, max-age=3600' } : {}) });
+        res.writeHead(200, { ...headers, 'content-type': file.type });
         return res.end(method === 'HEAD' ? undefined : file.body);
-      }
-      if (path === '/health') return json(res, 200, { status: 'ok' });
-      if (path === '/api/studio/composer') {
-        return json(res, 200, { available: studioSessions.available, authorized: Boolean(studioSessions.read(req.headers.cookie)) });
       }
       if (path === '/api/studio' || (path === '/api/studio/events' && method === 'GET')) {
         let run = null;
         if (url.searchParams.has('run')) {
-          const session = studioSessions.read(req.headers.cookie);
-          run = session && journal(findRun.get(url.searchParams.get('run')));
+          run = journal(findRun.get(url.searchParams.get('run')));
           if (!run || run.studioSession !== session) return json(res, 404, { error: 'Run not found.' });
         }
         if (path === '/api/studio') return json(res, 200, studioSnapshot(run));
@@ -315,8 +372,7 @@ async function serve(req, res, allowOperator) {
       }
     }
     if (path === '/api/studio/compose' && method === 'POST') {
-      if (!studioSessions.available) return json(res, 404, { error: 'The composer is not enabled.' });
-      if (req.headers.origin && !studioOrigins.has(req.headers.origin)) {
+      if (req.headers.origin && !siteOrigins.has(req.headers.origin)) {
         return json(res, 403, { error: 'Open Studio directly to start a run.' });
       }
       if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
@@ -332,17 +388,11 @@ async function serve(req, res, allowOperator) {
       if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) {
         return json(res, 400, { error: 'Provide a goal up to 8,000 characters.' });
       }
-      const existing = studioSessions.read(req.headers.cookie);
-      if (!existing && !studioSessions.accepts(body.accessCode)) {
-        return json(res, 401, { error: 'Enter a valid Studio access code.' });
-      }
       if (running) return json(res, 409, { error: 'A run is already active. Try again when it finishes.' });
-      const session = existing ? { id: existing } : studioSessions.issue();
-      const run = startRun(goal.trim(), { studioSession: session.id });
-      return json(res, 202, { id: run.id, status: run.status },
-        session.cookie ? { 'set-cookie': session.cookie } : {});
+      const run = startRun(goal.trim(), { studioSession: session });
+      return json(res, 202, { id: run.id, status: run.status });
     }
-    if (!allowOperator || !path.startsWith('/api/runs')) return json(res, 404, { error: 'Route not found.' });
+    if (!operatorRoute) return json(res, 404, { error: 'Route not found.' });
     if (!timingSafeEqual(hash(req.headers.authorization || ''), operatorDigest)) {
       return json(res, 401, { error: 'Operator authentication required.' });
     }

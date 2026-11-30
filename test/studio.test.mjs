@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { createStudioFeed, studioEvent, studioRun } from '../src/studio.mjs';
-import { createStudioSessions, studioCookie } from '../src/studio-session.mjs';
+import { createSiteSessions } from '../src/site-session.mjs';
 
 const repository = 'superfly/sprites-js';
 const runId = '4e8e6ded-9746-4256-87a8-d553c4c26147';
@@ -11,18 +11,20 @@ const master = '84b244ac-e4cb-4cb0-9937-7e068b8c1aff';
 const specialist = '8d129a4f-7ea4-42c7-84cf-f36cf06b6b41';
 const time = '2026-11-29T08:36:52.000Z';
 
-test('private Studio cookies are scoped to their issued session and revoked when the access code changes', () => {
-  const sessions = createStudioSessions('original-demo-access-code', 'operator-signing-key');
-  assert.equal(sessions.available, true);
-  assert.equal(sessions.accepts('incorrect-demo-access-code'), false);
-  assert.equal(sessions.accepts('original-demo-access-code'), true);
+test('site cookies are scoped to their issued session and revoked when the password changes', () => {
+  assert.throws(() => createSiteSessions('', 'operator-signing-key'), /AXIS_SITE_PASSWORD/);
+  const sessions = createSiteSessions('original-demo-site-password', 'operator-signing-key');
+  assert.equal(sessions.accepts('incorrect-demo-site-password'), false);
+  assert.equal(sessions.accepts('original-demo-site-password'), true);
   const issued = sessions.issue();
   const cookie = issued.cookie.split(';')[0];
+  assert.match(cookie, /^__Host-axis-session=/);
   assert.match(issued.cookie, /HttpOnly; Secure; SameSite=Strict/);
   assert.equal(sessions.read(cookie), issued.id);
   assert.equal(sessions.read(cookie.replace(issued.id, master)), null);
-  assert.equal(sessions.read(studioCookie + '=invalid'), null);
-  const rotated = createStudioSessions('replacement-demo-access-code', 'operator-signing-key');
+  assert.equal(sessions.read('__Host-axis-session=invalid'), null);
+  assert.equal(sessions.read(cookie.replace('axis-session', 'axis-studio')), null);
+  const rotated = createSiteSessions('replacement-demo-site-password', 'operator-signing-key');
   assert.equal(rotated.read(cookie), null);
 });
 

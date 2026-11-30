@@ -1,17 +1,16 @@
 export const DOMAIN = 'axisagent.cc';
 const ORIGIN = 'https://mcp-autoagents-hacksgiving-b4yjd.sprites.app';
-const studioApis = new Set(['/api/studio', '/api/studio/events', '/api/studio/composer', '/api/studio/compose']);
-const studioCookie = '__Host-axis-studio=';
+const siteApis = new Set(['/api/studio', '/api/studio/events', '/api/studio/compose', '/api/review']);
+const postTypes = new Map([
+  ['/unlock', 'application/x-www-form-urlencoded'],
+  ['/api/studio/compose', 'application/json'],
+]);
+const siteCookie = '__Host-axis-session=';
 const upstreamHeaders = ['accept', 'if-modified-since', 'if-none-match', 'last-event-id', 'range'];
 
 export default {
   fetch(request) {
     const url = new URL(request.url);
-    const composing = url.pathname === '/api/studio/compose';
-    if (composing ? request.method !== 'POST' : request.method !== 'GET' && request.method !== 'HEAD') {
-      return new Response('Method not allowed.', { status: 405,
-        headers: { allow: composing ? 'POST' : 'GET, HEAD' } });
-    }
     if (url.hostname === 'www.' + DOMAIN || (url.hostname === DOMAIN && url.protocol !== 'https:')) {
       const canonical = new URL('https://' + DOMAIN);
       canonical.pathname = url.pathname;
@@ -19,9 +18,15 @@ export default {
       return Response.redirect(canonical, 308);
     }
     if (url.hostname !== DOMAIN ||
-        (/^\/api(?:\/|$)/i.test(url.pathname) && !studioApis.has(url.pathname) && url.pathname !== '/api/review')) {
+        (/^\/api(?:\/|$)/i.test(url.pathname) && !siteApis.has(url.pathname))) {
       return new Response('Not found.', { status: 404 });
     }
+    const allow = url.pathname === '/api/studio/compose' ? 'POST'
+      : url.pathname === '/unlock' ? 'GET, HEAD, POST' : 'GET, HEAD';
+    if (!allow.split(', ').includes(request.method)) {
+      return new Response('Method not allowed.', { status: 405, headers: { allow } });
+    }
+    const posting = request.method === 'POST';
 
     const upstream = new URL(ORIGIN);
     upstream.pathname = url.pathname;
@@ -31,22 +36,20 @@ export default {
       const value = request.headers.get(name);
       if (value !== null) headers.set(name, value);
     }
-    if (studioApis.has(url.pathname)) {
-      const session = request.headers.get('cookie')?.split(';').map((part) => part.trim())
-        .find((part) => part.startsWith(studioCookie));
-      if (session) headers.set('cookie', session);
-    }
-    if (composing) {
+    const session = request.headers.get('cookie')?.split(';').map((part) => part.trim())
+      .find((part) => part.startsWith(siteCookie));
+    if (session) headers.set('cookie', session);
+    if (posting) {
       const origin = request.headers.get('origin');
       if (origin !== null && origin !== url.origin) return new Response('Forbidden.', { status: 403 });
       const type = request.headers.get('content-type');
-      if (type?.split(';')[0].trim() !== 'application/json') {
-        return new Response('Expected JSON.', { status: 415 });
+      if (type?.split(';')[0].trim() !== postTypes.get(url.pathname)) {
+        return new Response('Unexpected request content type.', { status: 415 });
       }
       if (origin) headers.set('origin', origin);
       headers.set('content-type', type);
     }
-    return fetch(upstream, { method: request.method, headers, body: composing ? request.body : undefined,
+    return fetch(upstream, { method: request.method, headers, body: posting ? request.body : undefined,
       redirect: 'manual', cache: 'no-store' });
   },
 };

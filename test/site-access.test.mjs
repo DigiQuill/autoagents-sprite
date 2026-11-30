@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import worker from '../deploy/cloudflare/worker.mjs';
+
+const password = 'test-axis-demo+password!';
+const serverFile = fileURLToPath(new URL('../src/server.mjs', import.meta.url));
+const mockOllama = `globalThis.fetch = async (url) => {
+  if (url !== 'http://127.0.0.1:11434/api/chat') throw new Error('Unexpected network request');
+  return Response.json({ message: { content: JSON.stringify({ action: 'finish', summary: 'Access confirmed.' }) } });
+};`;
+
+async function unusedPort() {
+  const socket = createServer().listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const { port } = socket.address();
+  await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function startServer(t) {
+  const port = await unusedPort();
+  const origin = 'http://127.0.0.1:' + port;
+  const dataDir = await mkdtemp(join(tmpdir(), 'axis-site-access-'));
+  const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(mockOllama), serverFile], {
+    env: {
+      AXIS_SITE_PASSWORD: password,
+      BIND_ADDRESS: '127.0.0.1',
+      DATA_DIR: dataDir,
+      MODEL_BACKEND: 'ollama',
+      MODEL_ID: 'test-model',
+      OPERATOR_PORT: '0',
+      OPERATOR_TOKEN: 'test-operator-signing-key',
+      PORT: String(port),
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let diagnostics = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { diagnostics += chunk; });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    child.kill();
+    try {
+      await closed;
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (child.exitCode !== null || child.signalCode !== null) break;
+    const response = await fetch(origin + '/health', { signal: AbortSignal.timeout(200) }).catch(() => null);
+    if (response?.ok) {
+      await response.body.cancel();
+      return (path, options = {}) => fetch(origin + path, {
+        redirect: 'manual', signal: AbortSignal.timeout(2_000), ...options,
+      });
+    }
+    await setTimeout(40);
+  }
+  assert.fail('Axis server did not start: ' + diagnostics);
+}
+
+function login(request, attemptedPassword, returnTo = '/', headers = {}) {
+  return request('/unlock', {
+    method: 'POST', headers,
+    body: new URLSearchParams({ password: attemptedPassword, returnTo }),
+  });
+}
+
+function compose(request, body, cookie) {
+  return request('/api/studio/compose', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
+    body: JSON.stringify(body),
+  });
+}
+
+test('site wall protects pages and run APIs and a valid login opens the composer', { timeout: 10_000 }, async t => {
+  const request = await startServer(t);
+
+  const home = await request('/');
+  assert.equal(home.status, 200);
+  assert.equal(home.headers.get('cache-control'), 'no-store');
+  assert.match(await home.text(), /action="\/unlock" method="post"/);
+  for (const path of ['/studio', '/studio/', '/review', '/review/']) {
+    const response = await request(path);
+    assert.equal(response.status, 302, path);
+    assert.equal(response.headers.get('location'), '/unlock?next=' + encodeURIComponent(path));
+  }
+  for (const path of ['/api/review', '/api/studio', '/api/studio/events']) {
+    const response = await request(path);
+    assert.equal(response.status, 401, path);
+    assert.match(response.headers.get('content-type'), /^application\/json/);
+  }
+  assert.equal((await request('/home.js')).status, 404);
+  assert.equal((await request('/unlock.css')).status, 200);
+  assert.equal((await compose(request, { goal: 'Try legacy authentication', accessCode: password })).status, 401);
+
+  for (const wrongPassword of ['wrong-password', password + ' ']) {
+    const response = await login(request, wrongPassword, '/studio');
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('set-cookie'), null);
+    const html = await response.text();
+    assert.match(html, /name="returnTo" value="\/studio"/);
+    assert.equal(html.includes(wrongPassword), false, 'the password is never echoed');
+  }
+  assert.equal((await request('/studio')).status, 302);
+  assert.equal((await request('/api/studio')).status, 401);
+  assert.equal((await login(request, password, '/', { Origin: 'https://elsewhere.invalid' })).status, 403);
+
+  const redirect = await login(request, password, '/studio');
+  assert.equal(redirect.status, 303);
+  assert.equal(redirect.headers.get('location'), '/studio');
+  const issued = redirect.headers.get('set-cookie');
+  assert.match(issued, /^__Host-axis-session=/);
+  assert.match(issued, /; Path=\/;/);
+  assert.match(issued, /; HttpOnly; Secure; SameSite=Strict$/);
+  assert.doesNotMatch(issued, /; Domain=/i);
+  const [cookie] = issued.split(';');
+  const original = cookie.at(-1);
+  const tampered = cookie.slice(0, -1) + (original === 'A' ? 'B' : 'A');
+  assert.equal((await request('/api/review', { headers: { Cookie: tampered } })).status, 401);
+  assert.equal((await request('/api/review', { headers: { Cookie: cookie.replace('__Host-axis-session', '__Host-axis-studio') } })).status, 401);
+
+  const headers = { Cookie: cookie };
+  for (const [path, content] of [['/', /See work/], ['/studio', /id="composer"/], ['/review', /Run review/]]) {
+    const response = await request(path, { headers });
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const html = await response.text();
+    assert.match(html, content);
+    assert.doesNotMatch(html, /name="(?:password|accessCode)"/);
+  }
+  assert.equal((await request('/home.js', { headers })).status, 200);
+  assert.equal((await request('/api/review', { headers })).status, 200);
+  const stream = await request('/api/studio/events', { headers });
+  assert.equal(stream.status, 200);
+  assert.match(stream.headers.get('content-type'), /^text\/event-stream/);
+  await stream.body.cancel();
+  const started = await compose(request, { goal: 'Confirm that the session can start a run.' }, cookie);
+  assert.equal(started.status, 202);
+  const { id } = await started.json();
+  const runUrl = '/api/studio?run=' + id;
+  assert.equal((await request(runUrl, { headers })).status, 200);
+  const secondLogin = await login(request, password, '//elsewhere.invalid/');
+  assert.equal(secondLogin.status, 303);
+  assert.equal(secondLogin.headers.get('location'), '/');
+  const [secondCookie] = secondLogin.headers.get('set-cookie').split(';');
+  assert.notEqual(secondCookie, cookie);
+  assert.equal((await request(runUrl, { headers: { Cookie: secondCookie } })).status, 404);
+});
+
+test('edge forwards the unlock form and only the site session cookie', async t => {
+  const endpoint = 'https://axisagent.cc';
+  const cookie = '__Host-axis-session=test-session';
+  const responseHeaders = { location: '/studio', 'set-cookie': cookie + '; Path=/; Secure; HttpOnly' };
+  const forwarded = [];
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    forwarded.push({ url: String(url), request, body: request.body ? await new Response(request.body).text() : null });
+    return new Response(null, { status: 303, headers: responseHeaders });
+  });
+
+  const loginResponse = await worker.fetch(new Request(endpoint + '/unlock', {
+    method: 'POST', headers: { Origin: endpoint }, body: new URLSearchParams({ password, returnTo: '/studio' }),
+  }));
+  assert.equal(loginResponse.status, 303);
+  assert.equal(loginResponse.headers.get('location'), '/studio');
+  assert.equal(loginResponse.headers.get('set-cookie'), responseHeaders['set-cookie']);
+  assert.equal(forwarded[0].request.redirect, 'manual');
+  assert.equal(new URL(forwarded[0].url).pathname, '/unlock');
+  assert.equal(new URLSearchParams(forwarded[0].body).get('password'), password);
+  assert.equal(forwarded[0].request.headers.get('origin'), endpoint);
+
+  const options = { headers: { Cookie: 'unrelated=value; ' + cookie, 'Last-Event-ID': 'run:1' } };
+  for (const path of ['/review', '/api/studio/events']) {
+    await worker.fetch(new Request(endpoint + path, options));
+    assert.equal(forwarded.at(-1).request.headers.get('cookie'), cookie);
+    assert.equal(forwarded.at(-1).request.cache, 'no-store');
+  }
+  assert.equal(forwarded.at(-1).request.headers.get('last-event-id'), 'run:1');
+});

@@ -88,7 +88,7 @@ cf deploy --prebuilt --zone axisagent.cc
 
 To request a deterministic Markdown deliverable after the agents finish gathering sources, pass a JSON file as the second argument to `start`. Specify `name`, a repository-relative Markdown `path`, exact second-level `headings`, and the literal `requiredText` strings to check. The engine reads through the GitHub connector, then the runtime assembles and checks the file and records each tool receipt.
 
-The [SDK example](examples/sdk-brief.txt) uses the GitHub connector with `GITHUB_REPOSITORY=superfly/sprites-js` and exercises nested delegation with `MIN_COMPLETED_DEPTH=2`. To stream the example publicly, set `STUDIO_LIVE_ENABLED=1` and start it from the Sprite.
+The [SDK example](examples/sdk-brief.txt) uses the GitHub connector with `GITHUB_REPOSITORY=superfly/sprites-js` and exercises nested delegation with `MIN_COMPLETED_DEPTH=2`. To stream the example to signed-in visitors, set `STUDIO_LIVE_ENABLED=1` and start it from the Sprite.
 
 ```sh
 npm run operator -- start examples/sdk-brief.txt examples/sdk-deliverable.json --live
@@ -96,8 +96,8 @@ npm run operator -- start examples/sdk-brief.txt examples/sdk-deliverable.json -
 
 Live sharing accepts this exact public brief and deliverable. The event stream includes lifecycle status and allowed tool receipts. Completed artifacts become visible after owner publication.
 
-### Private Studio composer
+### Website access and Studio runs
 
-Set a separate, randomly generated `STUDIO_COMPOSER_CODE` of at least 20 characters in the Sprite’s private environment to enable the composer. Enter the code when starting your first free-form run. Studio keeps that run and its journal in the initiating browser’s session and displays its artifacts there. The model can use the configured public GitHub repository and the run’s own file tools. This entry point permits a single active run on the Sprite and keeps its output out of the shared review feed.
+Set `AXIS_SITE_PASSWORD` to a separate password of 20 to 256 characters in the Sprite’s private environment. Visitors unlock the site to visit the homepage, Studio, and Run Review and start free-form runs. Their browser stays signed in for up to seven days. The Sprite enforces this check on pages, assets, and APIs, including requests to its generated hostname. Studio keeps each run, its journal, and its artifacts in the initiating session. The model can use the configured public GitHub repository and the run’s own file tools. Studio permits a single active run on the Sprite and keeps its output out of the shared review feed.
 
 See the [animation library review](docs/motion-review.md) for the choices behind the interface. `npm test` covers delegation, concurrency, tools, cancellation, and the public activity stream. The preflight script checks real provider and connector access from the target environment.
