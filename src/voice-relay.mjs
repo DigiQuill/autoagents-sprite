@@ -42,12 +42,18 @@ export function voiceUserMessage(messages) {
   return Array.isArray(content) ? content.filter(part => part?.type === 'text').map(part => part.text).join('\n') : '';
 }
 
+export function voiceRunAnswer(run) {
+  if (run?.status !== 'completed') return '';
+  const summary = typeof run.result?.summary === 'string' ? run.result.summary.trim() : '';
+  const inline = typeof run.result?.artifact === 'string' ? run.result.artifact.trim() : '';
+  return run.artifacts?.length ? summary || inline : inline || summary;
+}
+
 export function speakableRun(run) {
   if (run?.status === 'failed' || run?.status === 'interrupted') {
     return 'I couldn’t finish this run. You can open the activity log for details.';
   }
-  if (run?.status !== 'completed' || typeof run.result?.summary !== 'string') return '';
-  const summary = run.result.summary.replace(/\[([^\]]+)\]\([^\n)]+\)/g, '$1')
+  const summary = voiceRunAnswer(run).replace(/\[([^\]]+)\]\([^\n)]+\)/g, '$1')
     .replace(/^[ \t]*(?:#{1,6}|[-*+])[ \t]+/gm, '')
     .replace(/(\*\*|__)([^\n]+?)\1/g, '$2').replace(/(?<![\p{L}\p{N}])\*([^*\n]+)\*(?![\p{L}\p{N}])/gu, '$1')
     .replace(/`/g, '').replace(/\s+/g, ' ').trim();

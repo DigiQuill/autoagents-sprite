@@ -277,7 +277,9 @@ test('signed Studio voice relays an owned result and preserves spoken follow-up 
         return new Response(null, { status: 422 });
       }
       return Response.json({ message: { content: JSON.stringify({
-        action: 'finish', summary: 'The fixture code is ORBIT-19.',
+        action: 'finish',
+        summary: latest.includes('again') ? 'The fixture code is ORBIT-19.' : 'Completed the request.',
+        artifact: 'The fixture code is ORBIT-19.',
       }) } });
     };
   `, { env: { ELEVENLABS_AGENT_ID: agent, ELEVENLABS_GATEWAY_URL: gateway } });

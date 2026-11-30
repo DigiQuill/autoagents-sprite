@@ -13,7 +13,7 @@ import { prepareAttachments } from './attachments.mjs';
 import { artifactType, listRunArtifacts, maxUploadBodyBytes, readArtifact, readInput, storeRunInputs } from './run-files.mjs';
 import { prohibitsDelegation, prohibitsTools, requestedOutputs } from './requested-outputs.mjs';
 import { createStudioVoice } from './voice.mjs';
-import { createVoiceRelay, speakableRun, voiceCompletion, voiceRelayPath, voiceUserMessage } from './voice-relay.mjs';
+import { createVoiceRelay, speakableRun, voiceCompletion, voiceRelayPath, voiceRunAnswer, voiceUserMessage } from './voice-relay.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
 const port = Number(process.env.PORT || 8080);
@@ -340,9 +340,10 @@ function previousVoiceTurns(run) {
   let id = run.previousRunId;
   while (id && context.length < 4) {
     const prior = ownedRun(id, run.studioSession);
-    if (prior?.status !== 'completed' || typeof prior.result?.summary !== 'string') break;
+    const answer = voiceRunAnswer(prior);
+    if (!answer) break;
     context.unshift({ role: 'user', content: prior.goal.slice(0, 900) },
-      { role: 'assistant', content: prior.result.summary.slice(0, 1400) });
+      { role: 'assistant', content: answer.slice(0, 1400) });
     id = prior.previousRunId;
   }
   return context;

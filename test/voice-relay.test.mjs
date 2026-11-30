@@ -22,3 +22,9 @@ test('the spoken run summary preserves signed numbers and arithmetic symbols', (
   assert.equal(speakableRun(run), 'Result -3, followed by 4*3. The code is AX-6.');
   assert.equal(speakableRun({ ...run, status: 'running' }), '');
 });
+
+test('speaks the actual inline answer and summarizes file-producing runs', () => {
+  const run = { status: 'completed', result: { summary: 'Completed the request.', artifact: '# Voice channel ready.' } };
+  assert.equal(speakableRun(run), 'Voice channel ready.');
+  assert.equal(speakableRun({ ...run, artifacts: [{ name: 'report.pdf' }] }), 'Completed the request.');
+});
