@@ -222,6 +222,7 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
   let lastZoom = 0;
   let width = 1;
   let height = 1;
+  let workspaceInsets = [58, 14];
   let carriedRun;
   let usedControls = false;
   let frame = 0;
@@ -235,6 +236,13 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
 
   function markDirty() {
     if (onscreen && !frame && !disposed) frame = requestAnimationFrame(render);
+  }
+
+  function updateWorkspaceInsets() {
+    const insets = stage.dataset.workspaceInsets?.split(',').map(Number);
+    if (insets?.length !== 2 || !insets.every(Number.isFinite)) return;
+    workspaceInsets = insets;
+    markDirty();
   }
 
   function createObject(node, position, showMotion, slot) {
@@ -325,8 +333,9 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
     const left = boxWidth / 2 + 6;
     const right = width - left;
     const x = THREE.MathUtils.clamp(center, left, right);
-    const labelTop = 58;
-    const labelFloor = Math.max(labelTop, height - boxHeight - (width < 480 ? 37 : 14));
+    const labelTop = Math.min(workspaceInsets[0], height * .38);
+    const bottomInset = Math.min(Math.max(workspaceInsets[1], width < 480 ? 37 : 14), height * .50);
+    const labelFloor = Math.max(labelTop, height - boxHeight - bottomInset);
     const row = THREE.MathUtils.clamp(rawY, labelTop, labelFloor);
     const gap = 5;
     const clear = (nextX, nextY) => !reservations.some(other =>
@@ -710,6 +719,7 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
     event.preventDefault();
     mount.dispatchEvent(new Event('axis-space-lost', { bubbles: true }));
   }, listener);
+  stage.addEventListener('axis:workspace-layout', updateWorkspaceInsets, listener);
   reducedMotion?.addEventListener?.('change', markDirty, listener);
   const size = new ResizeObserver(resize);
   size.observe(mount);
@@ -881,6 +891,7 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
     canvas.remove();
   }
 
+  updateWorkspaceInsets();
   resize();
   return {
     sync, animate, clearEffects, zoomBy, setView: selectView, dispose, anchorFor,

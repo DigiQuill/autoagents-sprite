@@ -171,7 +171,7 @@ function instructions(node, limits, toolList, requestedFiles, attachments) {
 }
 
 export async function runAgent({ goal, complete, tools = {}, onEvent = () => {}, limits, signal,
-  requestedFile, requestedFiles = requestedFile ? [requestedFile] : [], attachments = [] }) {
+  requestedFile, requestedFiles = requestedFile ? [requestedFile] : [], attachments = [], conversation = [] }) {
   const objective = requiredText(goal, 8_000, 'Goal');
   if (typeof complete !== 'function') throw new TypeError('A model completion function is required');
   const config = getLimits(limits);
@@ -312,8 +312,11 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
   }
 
   async function execute(node) {
+    const priorTurns = node.parentId ? [] : conversation;
     const messages = [
-      { role: 'system', content: instructions(node, config, toolList, requestedFiles, attachments) },
+      { role: 'system', content: instructions(node, config, toolList, requestedFiles, attachments) +
+        (priorTurns.length ? '\nEarlier conversation is context for the latest assignment. Carry forward relevant facts and complete the latest request.' : '') },
+      ...priorTurns,
       { role: 'user', content: node.assignment },
     ];
     try {

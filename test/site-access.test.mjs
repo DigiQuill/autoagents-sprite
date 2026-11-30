@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import worker from '../deploy/cloudflare/worker.mjs';
@@ -28,10 +29,17 @@ async function unusedPort() {
   return port;
 }
 
-async function startServer(t, model = mockOllama) {
+async function startServer(t, model = mockOllama, { env, featured } = {}) {
   const port = await unusedPort();
   const origin = 'http://127.0.0.1:' + port;
   const dataDir = await mkdtemp(join(tmpdir(), 'axis-site-access-'));
+  if (featured) {
+    const db = new DatabaseSync(join(dataDir, 'runs.sqlite'));
+    db.exec('CREATE TABLE runs (id TEXT PRIMARY KEY, payload TEXT NOT NULL); CREATE TABLE review (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)');
+    db.prepare('INSERT INTO runs VALUES (?, ?)').run(featured.id, JSON.stringify(featured));
+    db.prepare('INSERT INTO review VALUES (1, ?)').run(JSON.stringify(featured));
+    db.close();
+  }
   const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(model), serverFile], {
     env: {
       AXIS_SITE_PASSWORD: password,
@@ -42,6 +50,7 @@ async function startServer(t, model = mockOllama) {
       OPERATOR_PORT: '0',
       OPERATOR_TOKEN: 'test-operator-signing-key',
       PORT: String(port),
+      ...env,
     },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
@@ -98,7 +107,9 @@ async function waitForRun(request, id, headers) {
 }
 
 test('site wall protects pages and run APIs and a valid login opens the composer', { timeout: 10_000 }, async t => {
-  const request = await startServer(t);
+  const featured = { id: '43752574-7524-4341-8e23-fe8a481e32d6', goal: 'Previous public example',
+    status: 'completed', studioVisible: true, nodes: [], events: [], result: { summary: 'Previous example output' } };
+  const request = await startServer(t, undefined, { featured });
 
   const home = await request('/');
   assert.equal(home.status, 200);
@@ -172,6 +183,11 @@ test('site wall protects pages and run APIs and a valid login opens the composer
   assert.equal(sceneModule.status, 200);
   assert.match(await sceneModule.text(), /export function createAxisSpace/);
   assert.equal((await request('/api/review', { headers })).status, 200);
+  const fresh = await (await request('/api/studio', { headers })).json();
+  assert.deepEqual(fresh, { current: null, review: null });
+  const preview = await (await request('/api/studio?featured=1', { headers })).json();
+  assert.equal(preview.current.id, featured.id);
+  assert.equal(preview.review.id, featured.id);
   const stream = await request('/api/studio/events', { headers });
   assert.equal(stream.status, 200);
   assert.match(stream.headers.get('content-type'), /^text\/event-stream/);
@@ -242,6 +258,69 @@ test('private Studio can work directly with tools while delegation stays disable
   assert.equal(run.status, 'completed');
   assert.equal(run.nodes.length, 1);
   assert.equal(run.artifacts[0].name, 'sample.txt');
+});
+
+test('signed Studio voice relays an owned result and preserves spoken follow-up context', { timeout: 15_000 }, async t => {
+  const agent = 'agent_fixturevoice123';
+  const gateway = 'https://api.sprites.dev/v1/gateway/elevenlabs/test-voice';
+  const signedUrl = 'wss://api.elevenlabs.io/v1/convai/conversation?agent_id=' + agent + '&conversation_signature=test-signature';
+  const request = await startServer(t, `
+    globalThis.fetch = async (url, options) => {
+      if (String(url).startsWith(${JSON.stringify(gateway + '/v1/convai/conversation/get-signed-url?')})) {
+        return Response.json({ signed_url: ${JSON.stringify(signedUrl)} });
+      }
+      if (url !== 'http://127.0.0.1:11434/api/chat') throw new Error('Unexpected voice network request');
+      const { messages } = JSON.parse(options.body);
+      const latest = messages.at(-1).content;
+      if (latest.includes('again') &&
+          !messages.some(message => message.role === 'assistant' && message.content === 'The fixture code is ORBIT-19.')) {
+        return new Response(null, { status: 422 });
+      }
+      return Response.json({ message: { content: JSON.stringify({
+        action: 'finish', summary: 'The fixture code is ORBIT-19.',
+      }) } });
+    };
+  `, { env: { ELEVENLABS_AGENT_ID: agent, ELEVENLABS_GATEWAY_URL: gateway } });
+  const sessionPath = '/api/studio/voice/session';
+  const replyPath = '/api/studio/voice/reply';
+  const relayPath = '/api/studio/voice/relay/v1/chat/completions';
+  const post = (path, body, cookie) => request(path, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) }, body: JSON.stringify(body) });
+  assert.equal((await post(sessionPath, {})).status, 401);
+  assert.equal((await post(relayPath, {})).status, 401);
+  const loginResponse = await login(request, password, '/studio');
+  const [cookie] = loginResponse.headers.get('set-cookie').split(';');
+  const otherLogin = await login(request, password, '/studio');
+  const [other] = otherLogin.headers.get('set-cookie').split(';');
+  const opened = await post(sessionPath, {}, cookie);
+  assert.equal(opened.status, 200);
+  const session = await opened.json();
+  assert.equal(session.signedUrl, signedUrl);
+  assert.ok(session.sessionToken);
+  const relayBody = message => ({ stream: true, messages: [{ role: 'user', content: message }],
+    elevenlabs_extra_body: { axis_voice_session: session.sessionToken } });
+  assert.match(await (await post(relayPath, relayBody('A spoken question'))).text(), /I heard you/);
+
+  const started = await compose(request, { goal: 'Work directly. Remember the fixture code ORBIT-19.' }, cookie);
+  assert.equal(started.status, 202);
+  const { id } = await started.json();
+  assert.equal((await waitForRun(request, id, { Cookie: cookie })).status, 'completed');
+  assert.equal((await post(replyPath, { runId: id, sessionToken: session.sessionToken }, other)).status, 401);
+  const prepared = await post(replyPath, { runId: id, sessionToken: session.sessionToken }, cookie);
+  assert.equal(prepared.status, 200);
+  const { message } = await prepared.json();
+  const tampered = message.slice(0, -1) + (message.endsWith('A') ? 'B' : 'A');
+  assert.equal((await post(relayPath, relayBody(tampered))).status, 404);
+  const audioText = await post(relayPath, relayBody(message));
+  assert.match(audioText.headers.get('content-type'), /^text\/event-stream/);
+  const chunks = await audioText.text();
+  assert.match(chunks, /The fixture code is ORBIT-19\./);
+  assert.match(chunks, /data: \[DONE\]/);
+  assert.equal((await compose(request, { goal: 'Recall it again.', previousRunId: id }, other)).status, 404);
+  const followup = await compose(request, { goal: 'Work directly. Recall it again.', previousRunId: id }, cookie);
+  assert.equal(followup.status, 202);
+  const { id: nextId } = await followup.json();
+  assert.equal((await waitForRun(request, nextId, { Cookie: cookie })).result.summary, 'The fixture code is ORBIT-19.');
 });
 
 test('private Studio uploads reach the model and return downloadable verified document formats', { timeout: 20_000 }, async t => {
@@ -356,4 +435,15 @@ test('edge forwards the unlock form and only the site session cookie', async t =
     assert.equal(forwarded.at(-1).request.cache, 'no-store');
   }
   assert.equal(forwarded.at(-1).request.headers.get('last-event-id'), 'run:1');
+
+  const relay = '/api/studio/voice/relay/v1/chat/completions';
+  for (const path of ['/api/studio/voice/session', '/api/studio/voice/reply', relay]) {
+    const response = await worker.fetch(new Request(endpoint + path, { method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json', Origin: path === relay ? 'https://api.elevenlabs.io' : endpoint },
+      body: '{"voice":true}' }));
+    assert.equal(response.status, 303);
+    assert.equal(forwarded.at(-1).body, '{"voice":true}');
+    assert.equal(forwarded.at(-1).request.headers.get('cookie'), path === relay ? null : cookie);
+  }
+  assert.equal((await worker.fetch(new Request(endpoint + '/api/studio/voice/unknown'))).status, 404);
 });

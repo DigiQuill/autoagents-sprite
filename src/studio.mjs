@@ -109,6 +109,7 @@ export function studioRun(run, repository, privateRun = false) {
 
 export function createStudioFeed(snapshot) {
   const clients = new Map();
+  const featuredScope = Symbol('featured');
   function send(res, kind, value, cursor) {
     if (res.destroyed || res.writableEnded) return;
     const frame = (cursor ? 'id: ' + cursor + '\n' : '') + 'event: ' + kind + '\ndata: ' + JSON.stringify(value) + '\n\n';
@@ -118,17 +119,17 @@ export function createStudioFeed(snapshot) {
     send(client, 'activity', { runId, event }, runId + ':' + event.sequence);
   }
   return {
-    open(req, res, headers, run = null) {
+    open(req, res, headers, run = null, featured = false) {
       if (clients.size >= 32) {
         res.writeHead(503, { ...headers, 'retry-after': '10' });
         return res.end('The live feed is full. Try the run snapshot.');
       }
-      const state = snapshot(run);
+      const state = snapshot(run, featured);
       res.writeHead(200, { ...headers, 'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
       res.flushHeaders();
       res.write('retry: 6000\n\n');
-      clients.set(res, run?.id ?? null);
+      clients.set(res, run?.id ?? (featured ? featuredScope : null));
       const heartbeat = setInterval(() => res.write(': keepalive\n\n'), 12_000);
       const lifetime = setTimeout(() => res.end(), state.current?.status === 'running' ? 55_000 : 18_000);
       res.once('close', () => {
@@ -145,17 +146,17 @@ export function createStudioFeed(snapshot) {
       }
     },
     activity(runId, event, privateRun = false) {
-      const scope = privateRun ? runId : null;
+      const scope = privateRun ? runId : featuredScope;
       for (const [client, clientScope] of clients) {
         if (clientScope === scope) activityFor(client, runId, event);
       }
     },
     refresh(run = null) {
-      const scope = run?.id ?? null;
+      const scope = run?.id ?? featuredScope;
       let state;
       for (const [client, clientScope] of clients) {
         if (clientScope === scope) {
-          state ??= snapshot(run);
+          state ??= snapshot(run, !run);
           send(client, 'snapshot', state);
         }
       }

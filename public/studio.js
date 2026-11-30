@@ -36,6 +36,7 @@ const agentInspector = createAgentInspector({
 let motionAnimate;
 let motionSpring;
 let streamSnapshotCount = 0;
+let notifiedRun;
 import('/vendor/motion.js').then((module) => {
   motionAnimate = module.animate ?? globalThis.Motion?.animate;
   motionSpring = module.spring ?? globalThis.Motion?.spring;
@@ -196,9 +197,8 @@ function setConnection(value) {
 
 function applySnapshot(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') return;
-  const current = snapshot.current && typeof snapshot.current.id === 'string';
-  const run = current ? snapshot.current : snapshot.review;
-  const next = run && typeof run.id === 'string' ? run : null;
+  const run = snapshot.current;
+  const next = watchedRunId && run?.id === watchedRunId ? run : null;
   const same = state.run?.id === next?.id;
   const known = new Set(state.events.map(({ key }) => key));
   if (!same) {
@@ -212,7 +212,11 @@ function applySnapshot(snapshot) {
     showAxisView('iso');
   }
   state.run = next;
-  state.current = Boolean(current);
+  state.current = Boolean(next);
+  if (next && (notifiedRun?.id !== next.id || notifiedRun.status !== next.status)) {
+    notifiedRun = { id: next.id, status: next.status };
+    window.dispatchEvent(new CustomEvent('axis:run-updated', { detail: notifiedRun }));
+  }
   const snapshotEvents = entries(next?.events);
   const authoritative = new Set(snapshotEvents.map(({ key }) => key));
   const earlyEvents = next && state.preSnapshot.get(next.id);
@@ -1183,27 +1187,22 @@ async function fetchSnapshot() {
     const response = await fetch(scopedUrl('/api/studio'), { cache: 'no-store' });
     if (generation !== watchGeneration) return;
     if (watchedRunId && [401, 403, 404].includes(response.status)) {
-      window.dispatchEvent(new CustomEvent(watchKey, { detail: { id: null } }));
+      window.dispatchEvent(new CustomEvent(watchKey, { detail: { id: null, reason: 'unavailable' } }));
       return;
     }
     if (!response.ok) throw new Error();
+    if (!watchedRunId) return setConnection('open');
     const results = await response.json();
     if (generation === watchGeneration && streamSnapshotCount === revision &&
         (!watchedRunId || results.current?.id === watchedRunId)) applySnapshot(results);
   } catch {
-    if (generation !== watchGeneration || watchedRunId || state.run || streamSnapshotCount !== revision) return;
-    try {
-      const fallback = await fetch('/api/review', { cache: 'no-store' });
-      if (!fallback.ok) return;
-      const { run } = await fallback.json();
-      if (generation === watchGeneration && streamSnapshotCount === revision) applySnapshot({ review: run, current: null });
-    } catch {}
+    if (!watchedRunId && generation === watchGeneration) setConnection('retrying');
   }
 }
 
 let stream;
 function connectStream() {
-  if (stream || document.hidden) return;
+  if (stream || document.hidden || !watchedRunId) return;
   const connection = new EventSource(scopedUrl('/api/studio/events'));
   stream = connection;
   connection.addEventListener('open', () => { if (connection === stream) setConnection('open'); });
@@ -1225,7 +1224,7 @@ function connectStream() {
     if (connection !== stream) return;
     try {
       const activity = JSON.parse(message.data);
-      if (!watchedRunId || activity.runId === watchedRunId) applyActivity(activity);
+      if (watchedRunId && activity.runId === watchedRunId) applyActivity(activity);
     } catch {}
   });
 }
@@ -1234,6 +1233,7 @@ window.addEventListener(watchKey, (event) => {
   if (id !== null && (typeof id !== 'string' || !runIdPattern.test(id))) return;
   if (watchedRunId === id) return;
   watchedRunId = id;
+  notifiedRun = null;
   try {
     if (id) sessionStorage.setItem(watchKey, id);
     else sessionStorage.removeItem(watchKey);

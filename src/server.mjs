@@ -12,6 +12,8 @@ import { createTools } from './tools.mjs';
 import { prepareAttachments } from './attachments.mjs';
 import { artifactType, listRunArtifacts, maxUploadBodyBytes, readArtifact, readInput, storeRunInputs } from './run-files.mjs';
 import { prohibitsDelegation, prohibitsTools, requestedOutputs } from './requested-outputs.mjs';
+import { createStudioVoice } from './voice.mjs';
+import { createVoiceRelay, speakableRun, voiceCompletion, voiceRelayPath, voiceUserMessage } from './voice-relay.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
 const port = Number(process.env.PORT || 8080);
@@ -24,6 +26,12 @@ if (typeof operatorToken !== 'string' || operatorToken.length < 24) {
 const hash = (value) => createHash('sha256').update(value).digest();
 const operatorDigest = hash('Bearer ' + operatorToken);
 const siteSessions = createSiteSessions(process.env.AXIS_SITE_PASSWORD, operatorToken);
+const voice = createStudioVoice();
+const voiceRelay = createVoiceRelay(hash('voice:' + operatorToken + ':' + process.env.AXIS_SITE_PASSWORD));
+const voiceSessionPath = '/api/studio/voice/session';
+const voiceReplyPath = '/api/studio/voice/reply';
+const voiceCounters = new Map();
+const runIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const siteOrigins = new Set(['https://axisagent.cc', 'https://mcp-autoagents-hacksgiving-b4yjd.sprites.app',
   'http://localhost:' + port, 'http://127.0.0.1:' + port]);
 const pagePaths = new Set(['/', '/studio', '/studio/', '/review', '/review/']);
@@ -68,8 +76,9 @@ function journal(row) {
   return row ? JSON.parse(row.payload) : null;
 }
 
-function studioSnapshot(run = null) {
+function studioSnapshot(run = null, featured = false) {
   if (run) return { current: studioRun(run, publicRepository, true), review: null };
+  if (!featured) return { current: null, review: null };
   const active = studioRun(journal(getStudioRun.get()), publicRepository);
   const reviewed = journal(getReview.get());
   const recorded = reviewed && journal(findRun.get(reviewed.id));
@@ -117,6 +126,10 @@ const staticFiles = new Map(await Promise.all([
   ['/studio', 'studio.html', 'text/html; charset=utf-8'],
   ['/studio.js', 'studio.js', 'text/javascript; charset=utf-8'],
   ['/studio.css', 'studio.css', 'text/css; charset=utf-8'],
+  ['/studio-workspace.css', 'studio-workspace.css', 'text/css; charset=utf-8'],
+  ['/studio-workspace.js', 'studio-workspace.js', 'text/javascript; charset=utf-8'],
+  ['/studio-composer.css', 'studio-composer.css', 'text/css; charset=utf-8'],
+  ['/studio-voice.js', 'studio-voice.js', 'text/javascript; charset=utf-8'],
   ['/studio-motion.css', 'studio-motion.css', 'text/css; charset=utf-8'],
   ['/studio-axis.css', 'studio-axis.css', 'text/css; charset=utf-8'],
   ['/studio-agent-inspector.css', 'studio-agent-inspector.css', 'text/css; charset=utf-8'],
@@ -160,6 +173,17 @@ for (const file of ['pdf', 'pdf.worker']) {
     type: 'text/javascript; charset=utf-8',
   });
 }
+for (const [route, file] of [
+  ['/vendor/elevenlabs.js', '@elevenlabs/client/dist/lib.iife.js'],
+  ['/vendor/elevenlabs/raw-audio-processor.js', '@elevenlabs/client/worklets/rawAudioProcessor.js'],
+  ['/vendor/elevenlabs/audio-concat-processor.js', '@elevenlabs/client/worklets/audioConcatProcessor.js'],
+  ['/vendor/elevenlabs/libsamplerate.js', '@alexanderolsen/libsamplerate-js/dist/libsamplerate.worklet.js'],
+]) {
+  staticFiles.set(route, {
+    body: await readFile(new URL('../node_modules/' + file, import.meta.url)),
+    type: 'text/javascript; charset=utf-8',
+  });
+}
 const unlockTemplate = await readFile(new URL('../public/unlock.html', import.meta.url), 'utf8');
 const unlockStyle = await readFile(new URL('../public/unlock.css', import.meta.url));
 const pdfAssets = { fonts: 'standard_fonts', cmaps: 'cmaps', wasm: 'wasm' };
@@ -199,6 +223,7 @@ async function execute(run, attachments) {
         ...(attachments.length || requestedFiles.length ? { maxTurns: 15 } : {}),
       } : limits,
       requestedFiles,
+      conversation: previousVoiceTurns(run),
       attachments: attachments.map(({ id, name, sections, mime }) => ({ id, name, mime, sections: sections.length })),
       signal: controller.signal,
       async onEvent(event) {
@@ -271,6 +296,12 @@ const headers = {
   'referrer-policy': 'no-referrer',
   'content-security-policy': "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
 };
+const studioHeaders = {
+  ...headers,
+  'permissions-policy': 'microphone=(self), camera=()',
+  'content-security-policy': headers['content-security-policy'] +
+    "; connect-src 'self' wss://api.elevenlabs.io; media-src 'self' blob:; worker-src 'self' blob:",
+};
 function json(res, status, data, extraHeaders = {}) {
   res.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8', ...extraHeaders });
   res.end(JSON.stringify(data));
@@ -296,6 +327,82 @@ async function readBody(req, maxBytes = 12_000) {
 
 async function readJson(req, limit) {
   return JSON.parse(await readBody(req, limit));
+}
+
+function ownedRun(id, session) {
+  if (!session || typeof id !== 'string' || !runIdPattern.test(id)) return null;
+  const run = journal(findRun.get(id));
+  return run?.studioSession === session ? run : null;
+}
+
+function previousVoiceTurns(run) {
+  const context = [];
+  let id = run.previousRunId;
+  while (id && context.length < 4) {
+    const prior = ownedRun(id, run.studioSession);
+    if (prior?.status !== 'completed' || typeof prior.result?.summary !== 'string') break;
+    context.unshift({ role: 'user', content: prior.goal.slice(0, 900) },
+      { role: 'assistant', content: prior.result.summary.slice(0, 1400) });
+    id = prior.previousRunId;
+  }
+  return context;
+}
+
+function allowVoice(key, count, interval) {
+  const now = Date.now();
+  for (const [id, limit] of voiceCounters) if (limit.until <= now) voiceCounters.delete(id);
+  const limit = voiceCounters.get(key) ?? { count: 0, until: now + interval };
+  if (limit.count >= count || voiceCounters.size >= 500 && !voiceCounters.has(key)) return false;
+  limit.count++;
+  voiceCounters.set(key, limit);
+  return true;
+}
+
+async function serveVoice(req, res, path, owner) {
+  const relay = path === voiceRelayPath;
+  if (!relay && req.headers.origin && !siteOrigins.has(req.headers.origin)) {
+    return json(res, 403, { error: 'Open Axis Studio to start voice mode.' });
+  }
+  if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return json(res, 415, { error: 'Send a JSON voice request.' });
+  }
+  let body;
+  try {
+    body = await readJson(req, relay ? 256 * 1024 : 4096);
+  } catch (error) {
+    return error.code === 'BODY_TOO_LARGE'
+      ? json(res, 413, { error: 'The voice request is too large.' })
+      : json(res, 400, { error: 'The voice request could not be read.' });
+  }
+  const throttled = () => json(res, 429, { error: 'Voice is busy. Try again in a moment.' }, { 'retry-after': '20' });
+  if (path === voiceSessionPath) {
+    if (!allowVoice('open-all', 25, 60_000) || !allowVoice('open:' + owner, 8, 120_000)) return throttled();
+    try {
+      const { signedUrl } = await voice.session({ signal: AbortSignal.timeout(12_000) });
+      return json(res, 200, { signedUrl, sessionToken: voiceRelay.issue(owner) });
+    } catch (error) {
+      const status = [429, 502, 503, 504].includes(error?.status) ? error.status : 503;
+      return json(res, status, { error: status === 429 ? 'Voice is busy. Try again in a moment.'
+        : 'Voice couldn’t connect. Try again or send a written request.' });
+    }
+  }
+  const token = relay ? body?.elevenlabs_extra_body?.axis_voice_session : body?.sessionToken;
+  const session = voiceRelay.read(token);
+  if (!session || !relay && session.owner !== owner) return json(res, 401, { error: 'Start a new voice session.' });
+  if (!allowVoice((relay ? 'relay:' : 'reply:') + session.nonce, relay ? 30 : 15, 60_000)) return throttled();
+  if (path === voiceReplyPath) {
+    const run = ownedRun(body?.runId, owner);
+    if (!run) return json(res, 404, { error: 'Run not found.' });
+    if (!speakableRun(run)) return json(res, 409, { error: 'The run has no spoken reply yet.' });
+    return json(res, 200, { message: voiceRelay.reply(session, run.id) });
+  }
+  const message = voiceUserMessage(body?.messages).trim();
+  const id = voiceRelay.readReply(session, message);
+  const text = id ? speakableRun(ownedRun(id, session.owner)) : message.startsWith('AXIS_REPLY:') ? '' : 'I heard you.';
+  if (!text) return json(res, 404, { error: 'No spoken reply is available.' });
+  if (body?.stream !== true) return json(res, 200, voiceCompletion(text, false));
+  res.writeHead(200, { ...headers, 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' });
+  return res.end(voiceCompletion(text, true));
 }
 
 function returnPath(candidate) {
@@ -429,6 +536,7 @@ async function serve(req, res, allowOperator) {
     const method = req.method;
     const read = method === 'GET' || method === 'HEAD';
     if (read && path === '/health') return json(res, 200, { status: 'ok' });
+    if (path === voiceRelayPath && method === 'POST') return await serveVoice(req, res, path);
     const operatorRoute = allowOperator && path.startsWith('/api/runs');
     const session = siteSessions.read(req.headers.cookie);
     if (!operatorRoute) {
@@ -452,7 +560,8 @@ async function serve(req, res, allowOperator) {
     if (read) {
       const file = staticFiles.get(path);
       if (file) {
-        res.writeHead(200, { ...headers, 'content-type': file.type });
+        const pageHeaders = path === '/studio' || path === '/studio/' ? studioHeaders : headers;
+        res.writeHead(200, { ...pageHeaders, 'content-type': file.type });
         return res.end(method === 'HEAD' ? undefined : file.body);
       }
       const pdfAsset = path.match(/^\/vendor\/pdf-(fonts|cmaps|wasm)\/([a-z0-9_-]+\.(?:pfb|ttf|bcmap|wasm|js))$/i);
@@ -468,17 +577,21 @@ async function serve(req, res, allowOperator) {
       if (path === '/api/studio' || (path === '/api/studio/events' && method === 'GET')) {
         let run = null;
         if (url.searchParams.has('run')) {
-          run = journal(findRun.get(url.searchParams.get('run')));
-          if (!run || run.studioSession !== session) return json(res, 404, { error: 'Run not found.' });
+          run = ownedRun(url.searchParams.get('run'), session);
+          if (!run) return json(res, 404, { error: 'Run not found.' });
         }
-        if (path === '/api/studio') return json(res, 200, studioSnapshot(run));
-        return studio.open(req, res, headers, run);
+        const featured = !run && url.searchParams.get('featured') === '1';
+        if (path === '/api/studio') return json(res, 200, studioSnapshot(run, featured));
+        return studio.open(req, res, headers, run, featured);
       }
       if (path === '/api/review') {
         const saved = getReview.get();
         return json(res, 200, { run: saved ? JSON.parse(saved.payload) : null });
       }
       if (path === '/api/studio/files') return await sendRunFile(req, res, url, session);
+    }
+    if ((path === voiceSessionPath || path === voiceReplyPath) && method === 'POST') {
+      return await serveVoice(req, res, path, session);
     }
     if (path === '/api/studio/compose' && method === 'POST') {
       if (req.headers.origin && !siteOrigins.has(req.headers.origin)) {
@@ -502,6 +615,12 @@ async function serve(req, res, allowOperator) {
         if (typeof goal !== 'string' || goal.length > 8000) {
           return json(res, 400, { error: 'Keep your message under 8,000 characters.' });
         }
+        const previousRunId = body?.previousRunId;
+        if (previousRunId !== undefined) {
+          const prior = ownedRun(previousRunId, session);
+          if (!prior) return json(res, 404, { error: 'Previous voice run not found.' });
+          if (prior.status !== 'completed') return json(res, 409, { error: 'Wait for the previous voice run to finish.' });
+        }
         let uploads;
         try {
           uploads = await prepareAttachments(body?.attachments);
@@ -518,7 +637,7 @@ async function serve(req, res, allowOperator) {
         const id = randomUUID();
         const attachments = await storeRunInputs(workspace(id), id, body.attachments, uploads);
         const run = startRun(goal.trim() || 'Review the attached files and summarize their useful information.',
-          { studioSession: session, ...(attachments.length && { attachments }) }, id, uploads);
+          { studioSession: session, ...(previousRunId && { previousRunId }), ...(attachments.length && { attachments }) }, id, uploads);
         return json(res, 202, { id: run.id, status: run.status });
       } finally {
         preparing = false;

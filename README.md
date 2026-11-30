@@ -54,7 +54,7 @@ Solid arrows within the tree show work assigned downward. Each child sends its r
 - **Delegation.** Each child gets a narrower objective, an expected result, and a work budget. The scheduler runs independent branches in parallel and queues more work as execution slots open.
 - **Tools.** The initial tool set reads a configured GitHub repository or a Fly.io application count through a native Sprites connector. Agents can save selected GitHub Markdown sections with source provenance and verify saved files by content and hash. The model backend can use Codex, an OpenAI-compatible Sprites model connector, or Ollama on the same Sprite.
 - **State.** The service records the agent tree, decisions, tool receipts, and results in SQLite on persistent storage. An interrupted run retains its records and files for inspection. On Sprites, a task hold keeps compute active during a background run.
-- **Studio.** Agents deploy outward from their parent along three spatial axes. The browser animates assignments, model and tool activity, verification, and returned results from the run journal. Viewers can orbit or fit the scene and replay the exact event sequence. Every agent opens a menu for its action history, assignment, sources, files, and camera focus. Inspection follows the visible point in the run.
+- **Studio.** The spatial canvas fills the viewport. Agents deploy outward along three axes, and the browser animates assignments, tool activity, verification, and returned results. Floating controls open run activity, output, camera views, and replay. Every agent opens a menu for its action history, assignment, sources, files, and camera focus. Inspection follows the visible point in the run.
 - **Review.** The owner can publish a completed run to the read-only review page after checking its contents. The operator API is bound to the Sprite’s loopback interface and requires a bearer token.
 
 ## Run on a Sprite
@@ -76,9 +76,9 @@ npm run operator -- inspect RUN_ID --wait
 npm run operator -- publish RUN_ID
 ```
 
-The [homepage](https://axisagent.cc/) shows the run at a glance. [Studio](https://axisagent.cc/studio) streams activity when the SDK example runs and plays back its journal afterward. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. All three pages and the event stream are served by the same Sprite. The browser handles animation locally.
+The [homepage](https://axisagent.cc/) shows the featured run. [Studio](https://axisagent.cc/studio) opens with an empty workspace in a new browser session, then streams the visitor’s own run. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. All three pages and the event stream are served by the same Sprite. The browser handles animation locally.
 
-Cloudflare routes `axisagent.cc` to the Sprite’s HTTPS service. The Worker forwards pages and event streams and has a dedicated route for the Studio composer. `www.axisagent.cc` redirects to the same path on the apex. Deploy changes to this edge routing from `deploy/cloudflare` with the Cloudflare CLI.
+Cloudflare routes `axisagent.cc` to the Sprite’s HTTPS service. The Worker forwards pages, event streams, composer requests, and the explicit voice routes. `www.axisagent.cc` redirects to the same path on the apex. Deploy changes to this edge routing from `deploy/cloudflare` with the Cloudflare CLI.
 
 ```sh
 cd deploy/cloudflare
@@ -99,6 +99,12 @@ Live sharing accepts this exact public brief and deliverable. The event stream i
 ### Website access and Studio runs
 
 Set `AXIS_SITE_PASSWORD` to a separate password of 20 to 256 characters in the Sprite’s private environment. Visitors unlock the site to visit the homepage, Studio, and Run Review and start free-form runs. Their browser stays signed in for up to seven days. The Sprite enforces this check on pages, assets, and APIs, including requests to its generated hostname. Studio keeps each run, its journal, and its artifacts in the initiating session. The model can use the configured public GitHub repository and the run’s own file tools. Studio permits a single active run on the Sprite and keeps its output out of the shared review feed.
+
+### Voice in Studio
+
+The microphone opens a private ElevenLabs conversation. Spoken requests enter the same Axis composer as written requests, and completed run summaries come back as speech. Follow-up turns carry recent context for the current voice session.
+
+Grant the selected Sprite access to the native ElevenLabs connector and set `ELEVENLABS_AGENT_ID` to a private ElevenAgents relay. Configure the relay to use `https://axisagent.cc/api/studio/voice/relay/v1/chat/completions` as its custom Chat Completions endpoint, allow client custom LLM extra parameters, and disable backup models. The Sprite issues short-lived conversation credentials and authorizes reply playback against the owning Studio run. Axis uses its configured inference backend for the task.
 
 ### Files in Studio
 

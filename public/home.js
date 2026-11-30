@@ -36,7 +36,7 @@ try {
 }
 
 function runUrl(path) {
-  return privateRunId ? path + "?run=" + encodeURIComponent(privateRunId) : path;
+  return privateRunId ? path + "?run=" + encodeURIComponent(privateRunId) : path + "?featured=1";
 }
 
 function runLabel(mode) {
@@ -736,7 +736,7 @@ async function refresh() {
       closeStream();
       try { sessionStorage.removeItem(runSelectionKey); } catch {}
       showEmpty();
-      response = await fetch("/api/studio", options());
+      response = await fetch(runUrl("/api/studio"), options());
     }
     if (!response.ok) throw new Error("Graph request failed");
     const snapshot = await response.json();

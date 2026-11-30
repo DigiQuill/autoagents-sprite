@@ -11,6 +11,8 @@
     "operator": "node --env-file-if-exists=.env scripts/operator.mjs"
   },
   "dependencies": {
+    "@alexanderolsen/libsamplerate-js": "2.1.2",
+    "@elevenlabs/client": "1.38.0",
     "@napi-rs/canvas": "1.2.1",
     "csv-parse": "7.0.3",
     "dejavu-fonts-ttf": "2.37.3",

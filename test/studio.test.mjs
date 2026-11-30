@@ -64,7 +64,7 @@ test('SSE snapshots and resumed activity preserve journal order', { timeout: 500
     data: { turn: 1, status: 'completed', durationMs: 712 } }, 3, repository);
   const state = { current: { id: runId, status: 'running', events: [first, second] }, review: null };
   const feed = createStudioFeed(() => state);
-  const server = createServer((req, res) => feed.open(req, res, {})).listen(0, '127.0.0.1');
+  const server = createServer((req, res) => feed.open(req, res, {}, null, true)).listen(0, '127.0.0.1');
   t.after(() => { server.closeAllConnections(); server.close(); });
   await once(server, 'listening');
   const response = await fetch('http://127.0.0.1:' + server.address().port, {
@@ -92,11 +92,11 @@ test('SSE snapshots and resumed activity preserve journal order', { timeout: 500
   assert.match(frames[3], /"durationMs":712/);
 });
 
-test('a private run sends activity only to that run’s stream', { timeout: 5000 }, async (t) => {
-  const feed = createStudioFeed((run) => ({ current: run, review: null }));
+test('private and featured activity stay scoped and a fresh Studio receives an empty snapshot', { timeout: 5000 }, async (t) => {
+  const feed = createStudioFeed((run, featured) => ({ current: run, review: featured ? { id: master } : null }));
   const server = createServer((req, res) => {
     const privateRun = req.url === '/private';
-    return feed.open(req, res, {}, privateRun ? { id: runId, status: 'running', events: [] } : null);
+    return feed.open(req, res, {}, privateRun ? { id: runId, status: 'running', events: [] } : null, req.url === '/featured');
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -113,12 +113,13 @@ test('a private run sends activity only to that run’s stream', { timeout: 5000
       stream.text += value;
     }
   }
-  const [publicStream, privateStream] = await Promise.all([getReader('/'), getReader('/private')]);
-  await Promise.all([readThrough(publicStream, 'event: snapshot'), readThrough(privateStream, 'event: snapshot')]);
+  const [publicStream, privateStream, idleStream] = await Promise.all([getReader('/featured'), getReader('/private'), getReader('/')]);
+  await Promise.all([readThrough(publicStream, 'event: snapshot'), readThrough(privateStream, 'event: snapshot'),
+    readThrough(idleStream, '{"current":null,"review":null}')]);
   feed.activity(runId, { sequence: 1, marker: 'private-stream-event' }, true);
   feed.activity(master, { sequence: 1, marker: 'public-stream-event' });
   await Promise.all([readThrough(publicStream, 'public-stream-event'), readThrough(privateStream, 'private-stream-event')]);
   assert.doesNotMatch(publicStream.text, /private-stream-event/);
   assert.doesNotMatch(privateStream.text, /public-stream-event/);
-  await Promise.all([publicStream.reader.cancel(), privateStream.reader.cancel()]);
+  await Promise.all([publicStream.reader.cancel(), privateStream.reader.cancel(), idleStream.reader.cancel()]);
 });

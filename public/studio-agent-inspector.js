@@ -146,7 +146,8 @@ export function createAgentInspector({ ui, reducedMotion, describe, eventOffset,
 
   function returnFocus(id) {
     const anchor = anchorFor(id);
-    const target = anchor?.isConnected && !anchor.hidden && anchor.getClientRects().length ? anchor : ui.fit;
+    const target = anchor?.isConnected && !anchor.hidden && anchor.getClientRects().length ? anchor :
+      (ui['studio-camera-toggle'] ?? ui.fit);
     target.focus({ preventScroll: true });
     const rect = target.getBoundingClientRect();
     if (!anchor || rect.top < 12 || rect.bottom > window.innerHeight - 12) {

@@ -1,10 +1,14 @@
 export const DOMAIN = 'axisagent.cc';
 const ORIGIN = 'https://mcp-autoagents-hacksgiving-b4yjd.sprites.app';
-const siteApis = new Set(['/api/studio', '/api/studio/events', '/api/studio/compose', '/api/studio/files', '/api/review']);
+const voiceRelay = '/api/studio/voice/relay/v1/chat/completions';
 const postTypes = new Map([
   ['/unlock', 'application/x-www-form-urlencoded'],
   ['/api/studio/compose', 'application/json'],
+  ['/api/studio/voice/session', 'application/json'],
+  ['/api/studio/voice/reply', 'application/json'],
+  [voiceRelay, 'application/json'],
 ]);
+const siteApis = new Set(['/api/studio', '/api/studio/events', '/api/studio/files', '/api/review', ...postTypes.keys()]);
 const siteCookie = '__Host-axis-session=';
 const upstreamHeaders = ['accept', 'if-modified-since', 'if-none-match', 'last-event-id', 'range'];
 
@@ -21,8 +25,8 @@ export default {
         (/^\/api(?:\/|$)/i.test(url.pathname) && !siteApis.has(url.pathname))) {
       return new Response('Not found.', { status: 404 });
     }
-    const allow = url.pathname === '/api/studio/compose' ? 'POST'
-      : url.pathname === '/unlock' ? 'GET, HEAD, POST' : 'GET, HEAD';
+    const allow = url.pathname === '/unlock' ? 'GET, HEAD, POST'
+      : postTypes.has(url.pathname) ? 'POST' : 'GET, HEAD';
     if (!allow.split(', ').includes(request.method)) {
       return new Response('Method not allowed.', { status: 405, headers: { allow } });
     }
@@ -38,10 +42,10 @@ export default {
     }
     const session = request.headers.get('cookie')?.split(';').map((part) => part.trim())
       .find((part) => part.startsWith(siteCookie));
-    if (session) headers.set('cookie', session);
+    if (session && url.pathname !== voiceRelay) headers.set('cookie', session);
     if (posting) {
       const origin = request.headers.get('origin');
-      if (origin !== null && origin !== url.origin) return new Response('Forbidden.', { status: 403 });
+      if (url.pathname !== voiceRelay && origin !== null && origin !== url.origin) return new Response('Forbidden.', { status: 403 });
       const type = request.headers.get('content-type');
       if (type?.split(';')[0].trim() !== postTypes.get(url.pathname)) {
         return new Response('Unexpected request content type.', { status: 415 });

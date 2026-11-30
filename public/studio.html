@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#eef1fa">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#101327">
   <meta name="description" content="Run a task and follow each agent's work in Axis Agent's spatial workspace.">
   <title>Studio · Axis Agent</title>
   <link rel="stylesheet" href="/studio.css">
@@ -12,184 +12,223 @@
   <link rel="stylesheet" href="/studio-axis.css">
   <link rel="stylesheet" href="/studio-file-previews.css">
   <link rel="stylesheet" href="/studio-agent-inspector.css">
-  <script src="/studio.js" type="module"></script>
-  <script src="/composer.js" type="module"></script>
   <link rel="stylesheet" href="/axis-ui.css">
-  <script type="module" src="/axis-ui.js"></script>
+  <link rel="stylesheet" href="/studio-workspace.css">
+  <link rel="stylesheet" href="/studio-composer.css">
+  <script src="/studio.js" type="module"></script>
+  <script src="/vendor/elevenlabs.js" defer></script>
+  <script src="/composer.js" type="module"></script>
+  <script src="/axis-ui.js" type="module"></script>
+  <script src="/studio-workspace.js" type="module"></script>
 </head>
 <body class="axis-page axis-studio-page">
   <a class="skip-link" href="#studio">Skip to workspace</a>
 
-  <header class="axis-header">
-    <div class="axis-header-inner">
-      <a class="axis-island axis-brand" href="/" aria-label="Axis Agent home">
-        <span class="axis-emblem" data-icon="brand" aria-hidden="true"></span><span>Axis Agent</span>
-      </a>
-      <nav class="axis-island axis-nav" aria-label="Primary navigation">
-        <a class="axis-icon-button" href="/" aria-label="Home" data-icon="home" data-tip><span class="axis-icon-fallback">Home</span></a>
-        <a class="axis-icon-button" href="/studio" aria-label="Studio" aria-current="page" data-icon="studio" data-tip><span class="axis-icon-fallback">Studio</span></a>
-        <a class="axis-icon-button" href="/review" aria-label="Run review" data-icon="review" data-tip><span class="axis-icon-fallback">Run review</span></a>
-      </nav>
-      <div class="axis-header-aside axis-island axis-status-pill">
-        <i id="connection-dot" data-state="connecting" aria-hidden="true"></i><span id="connection" role="status">Connecting</span>
-      </div>
-    </div>
-  </header>
-
-  <main id="studio" class="studio">
-    <div class="intro">
-      <div class="intro-copy">
-        <h1>Studio</h1>
-        <p>Give the team a goal and follow every handoff in 3D.</p>
-      </div>
-      <a class="studio-new-task axis-icon-button" href="#composer-goal" aria-label="New task" data-icon="plus" data-tip="New task" title="New task"><span class="axis-icon-fallback" aria-hidden="true">+</span></a>
-    </div>
-
-    <section class="run-overview" aria-label="Run overview">
-      <div class="run-description">
-        <h2>Current run</h2>
-        <p id="goal">Waiting for run data.</p>
-        <div class="run-meta">
-          <span class="state" id="run-status" data-tone="waiting">Waiting</span>
-          <span id="provider" class="provider" hidden></span>
-          <button id="composer-featured" class="text-button" type="button" hidden>View featured run</button>
+  <main id="studio" class="studio studio-workspace" tabindex="-1">
+    <section class="graph studio-space" aria-labelledby="graph-heading">
+      <h1 id="graph-heading" class="sr-only">Agent space</h1>
+      <div class="graph-viewport" id="graph-viewport">
+        <div id="axis-space"></div>
+        <div id="axis-labels" aria-label="Agents in the spatial view"></div>
+        <div id="graph-empty" class="empty graph-empty">
+          <div class="studio-welcome-emblem" aria-hidden="true"><i></i><i></i><i></i><span></span></div>
+          <h2>Your agent space</h2>
+          <p>Give Axis a task and watch the team take shape.</p>
+        </div>
+        <div id="graph-spacer" hidden>
+          <div id="graph-stage">
+            <svg id="graph-edges" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>
+            <div id="graph-nodes" aria-label="Agents"></div>
+          </div>
         </div>
       </div>
-      <div class="metrics" aria-label="Run metrics">
-        <div><span>Agents</span><strong id="agent-count">0</strong></div>
-        <div><span>Active</span><strong id="active-count">0</strong></div>
-        <div><span>Events</span><strong id="event-count">0</strong></div>
-        <div><span>Elapsed</span><strong id="elapsed">—</strong></div>
+      <div class="studio-space-count" id="graph-count">0 agents</div>
+      <div class="axis-key studio-axis-key" aria-label="Coordinates">
+        <span data-axis="x"><b>X</b> Width</span>
+        <span data-axis="y"><b>Y</b> Height</span>
+        <span data-axis="z"><b>Z</b> Depth</span>
       </div>
     </section>
 
-    <div class="workbench">
-      <section class="panel graph" aria-labelledby="graph-heading">
-        <div class="panel-heading">
-          <div><h2 id="graph-heading">Agent space</h2><span id="graph-count" class="panel-context">0 agents</span></div>
-          <div class="graph-controls axis-island" role="group" aria-label="Agent space controls">
-            <button class="graph-replay axis-icon-button" id="graph-replay" type="button" aria-label="Replay run" data-icon="replay" data-tip title="Replay run" disabled>
-              <span class="axis-icon-fallback" id="graph-replay-label" aria-hidden="true">↻</span>
-            </button>
-            <button class="icon-button axis-icon-button" id="zoom-out" type="button" aria-label="Zoom out" data-icon="zoom-out" data-tip title="Zoom out"><span class="axis-icon-fallback" aria-hidden="true">−</span></button>
-            <button class="icon-button axis-icon-button" id="fit" type="button" aria-label="Fit agents in view" data-icon="fit" data-tip title="Fit agents in view"><span class="axis-icon-fallback" aria-hidden="true">Fit</span></button>
-            <button class="icon-button axis-icon-button" id="zoom-in" type="button" aria-label="Zoom in" data-icon="zoom-in" data-tip title="Zoom in"><span class="axis-icon-fallback" aria-hidden="true">+</span></button>
+    <header class="studio-hud">
+      <nav class="studio-nav axis-island" aria-label="Studio navigation">
+        <a class="axis-brand" href="/" aria-label="Axis Agent home" data-tip="Axis Agent home">
+          <span class="axis-emblem" data-icon="brand" aria-hidden="true"></span><span class="studio-brand-name">Axis Agent</span>
+        </a>
+        <a class="axis-icon-button studio-review-link" href="/review" aria-label="Run review" data-icon="review" data-tip>
+          <span class="axis-icon-fallback" aria-hidden="true">Review</span>
+        </a>
+      </nav>
+      <div class="studio-connection axis-island axis-status-pill">
+        <i id="connection-dot" data-state="connecting" aria-hidden="true"></i><span id="connection" role="status">Connecting</span>
+      </div>
+      <div class="studio-run-tools axis-island" role="group" aria-label="Run tools">
+        <button class="axis-icon-button" type="button" data-workspace-panel="studio-overview" aria-controls="studio-overview" aria-expanded="false" aria-label="Run overview" data-icon="info" data-tip><span class="axis-icon-fallback" aria-hidden="true">Run</span></button>
+        <button class="axis-icon-button" type="button" data-workspace-panel="studio-activity" aria-controls="studio-activity" aria-expanded="false" aria-label="Run activity" data-icon="activity" data-tip><span class="axis-icon-fallback" aria-hidden="true">Activity</span></button>
+        <button class="axis-icon-button" type="button" data-workspace-panel="studio-inspector" data-workspace-tab="sources" aria-controls="studio-inspector" aria-expanded="false" aria-label="Sources and uploads" data-icon="folder" data-tip><span class="axis-icon-fallback" aria-hidden="true">Sources</span></button>
+        <button class="axis-icon-button" type="button" data-workspace-panel="studio-inspector" data-workspace-tab="output" aria-controls="studio-inspector" aria-expanded="false" aria-label="Run output" data-icon="output" data-tip><span class="axis-icon-fallback" aria-hidden="true">Output</span></button>
+        <button class="graph-replay axis-icon-button" id="graph-replay" type="button" aria-label="Replay run" data-icon="replay" data-tip disabled>
+          <span class="axis-icon-fallback" id="graph-replay-label" aria-hidden="true">↻</span>
+        </button>
+      </div>
+      <div class="studio-space-tools axis-island" role="group" aria-label="Workspace tools">
+        <button class="axis-icon-button" id="studio-new-run" type="button" aria-label="New run" data-icon="plus" data-tip><span class="axis-icon-fallback" aria-hidden="true">+</span></button>
+        <button class="axis-icon-button" id="studio-camera-toggle" type="button" data-workspace-panel="studio-camera" aria-controls="studio-camera" aria-expanded="false" aria-label="Camera controls" data-icon="cube" data-tip><span class="axis-icon-fallback" aria-hidden="true">View</span></button>
+        <button class="axis-icon-button" type="button" data-workspace-panel="studio-help" aria-controls="studio-help" aria-expanded="false" aria-label="Workspace guide and example prompts" data-icon="help" data-tip><span class="axis-icon-fallback" aria-hidden="true">Help</span></button>
+      </div>
+    </header>
+
+    <section class="panel studio-flyout" id="studio-overview" aria-labelledby="overview-heading" hidden>
+      <div class="panel-heading">
+        <h2 id="overview-heading" tabindex="-1">Run overview</h2>
+        <button class="studio-flyout-close axis-icon-button" type="button" data-workspace-close aria-label="Close run overview" data-icon="close" data-tip><span class="axis-icon-fallback" aria-hidden="true">×</span></button>
+      </div>
+      <div class="studio-flyout-body">
+        <div class="run-description">
+          <p id="goal">Waiting for a task.</p>
+          <div class="run-meta">
+            <span class="state" id="run-status" data-tone="waiting">Waiting</span>
+            <span id="provider" class="provider" hidden></span>
           </div>
         </div>
-        <div class="graph-viewport" id="graph-viewport">
-          <div id="axis-space"></div>
-          <div id="axis-labels" aria-label="Agents in the spatial view"></div>
-          <div class="axis-views axis-island" role="group" aria-label="Camera view">
-            <button class="axis-icon-button" id="axis-view-iso" type="button" aria-label="Three-quarter view" aria-pressed="true" data-icon="cube" data-tip title="Three-quarter view"><span class="axis-icon-fallback" aria-hidden="true">3D</span></button>
-            <button class="axis-icon-button" id="axis-view-top" type="button" aria-label="Top view" aria-pressed="false" data-icon="top" data-tip title="Top view"><span class="axis-icon-fallback" aria-hidden="true">Top</span></button>
-            <button class="axis-icon-button" id="axis-view-front" type="button" aria-label="Front view" aria-pressed="false" data-icon="front" data-tip title="Front view"><span class="axis-icon-fallback" aria-hidden="true">Front</span></button>
-          </div>
-          <div class="axis-key" aria-label="Coordinates">
-            <span data-axis="x"><b>X</b> Width</span>
-            <span data-axis="y"><b>Y</b> Height</span>
-            <span data-axis="z"><b>Z</b> Depth</span>
-          </div>
-          <div id="graph-empty" class="empty graph-empty">
-            <div class="empty-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-            <h3>No agents yet</h3>
-            <p>Agents appear here as soon as their work starts.</p>
-          </div>
-          <div id="graph-spacer" hidden>
-            <div id="graph-stage">
-              <svg id="graph-edges" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>
-              <div id="graph-nodes" aria-label="Agents"></div>
-            </div>
-          </div>
+        <div class="metrics" aria-label="Run metrics">
+          <div><span>Agents</span><strong id="agent-count">0</strong></div>
+          <div><span>Active</span><strong id="active-count">0</strong></div>
+          <div><span>Events</span><strong id="event-count">0</strong></div>
+          <div><span>Elapsed</span><strong id="elapsed">—</strong></div>
         </div>
+        <p class="studio-run-id" id="run-id"></p>
+      </div>
+    </section>
+
+    <section class="panel studio-flyout studio-camera-flyout" id="studio-camera" aria-labelledby="camera-heading" hidden>
+      <div class="panel-heading">
+        <h2 id="camera-heading" tabindex="-1">Camera</h2>
+        <button class="studio-flyout-close axis-icon-button" type="button" data-workspace-close aria-label="Close camera controls" data-icon="close" data-tip><span class="axis-icon-fallback" aria-hidden="true">×</span></button>
+      </div>
+      <div class="studio-flyout-body studio-camera-body">
+        <div class="studio-camera-views" role="group" aria-label="Camera view">
+          <button class="axis-icon-button" id="axis-view-iso" type="button" aria-label="Three-quarter view" aria-pressed="true" data-icon="cube" data-tip><span class="axis-icon-fallback" aria-hidden="true">3D</span></button>
+          <button class="axis-icon-button" id="axis-view-top" type="button" aria-label="Top view" aria-pressed="false" data-icon="top" data-tip><span class="axis-icon-fallback" aria-hidden="true">Top</span></button>
+          <button class="axis-icon-button" id="axis-view-front" type="button" aria-label="Front view" aria-pressed="false" data-icon="front" data-tip><span class="axis-icon-fallback" aria-hidden="true">Front</span></button>
+        </div>
+        <div class="graph-controls studio-camera-zoom" role="group" aria-label="Workspace zoom">
+          <button class="icon-button axis-icon-button" id="zoom-out" type="button" aria-label="Zoom out" data-icon="zoom-out" data-tip><span class="axis-icon-fallback" aria-hidden="true">−</span></button>
+          <button class="icon-button axis-icon-button" id="fit" type="button" aria-label="Fit agents in view" data-icon="fit" data-tip><span class="axis-icon-fallback" aria-hidden="true">Fit</span></button>
+          <button class="icon-button axis-icon-button" id="zoom-in" type="button" aria-label="Zoom in" data-icon="zoom-in" data-tip><span class="axis-icon-fallback" aria-hidden="true">+</span></button>
+        </div>
+        <output id="zoom-percent" class="zoom-percent" aria-label="Zoom level"></output>
+      </div>
+    </section>
+
+    <section class="panel studio-flyout" id="studio-help" aria-labelledby="help-heading" hidden>
+      <div class="panel-heading">
+        <h2 id="help-heading" tabindex="-1">Workspace guide</h2>
+        <button class="studio-flyout-close axis-icon-button" type="button" data-workspace-close aria-label="Close workspace guide" data-icon="close" data-tip><span class="axis-icon-fallback" aria-hidden="true">×</span></button>
+      </div>
+      <div class="studio-flyout-body">
+        <p id="axis-guide" class="studio-guide">
+          <span class="axis-guide-pointer">Drag to orbit, scroll to zoom, and select an agent to inspect its work.</span>
+          <span class="axis-guide-touch">Drag to orbit, pinch to zoom, and tap an agent to inspect its work.</span>
+          <span class="studio-guide-fallback">Select an agent to inspect its work. Use the camera controls to zoom and fit.</span>
+          <span class="sr-only">Focus the 3D view to orbit with the arrow keys, zoom with plus or minus, or use Home to fit every agent.</span>
+        </p>
         <div class="graph-footer" aria-label="Agent status legend">
           <span><i data-tone="running"></i>Running</span>
           <span><i data-tone="success"></i>Completed</span>
           <span><i data-tone="waiting"></i>Queued</span>
-          <span id="zoom-percent" class="zoom-percent"></span>
         </div>
-        <p id="axis-guide" class="axis-guide">
-          <span class="axis-guide-pointer">Drag to orbit · Scroll to zoom · Select an agent to inspect</span>
-          <span class="axis-guide-touch">Drag to orbit · Pinch to zoom · Tap an agent to inspect</span>
-          <span class="sr-only">Focus the 3D view to orbit with the arrow keys, zoom with plus or minus, or use Home to fit every agent.</span>
-        </p>
-      </section>
-
-      <div class="studio-sidebar">
-        <aside class="panel agent-inspector" id="agent-inspector" aria-labelledby="agent-detail-heading" hidden>
-          <header class="agent-detail-header">
-            <div class="agent-detail-title"><span id="agent-detail-icon" class="agent-detail-icon" aria-hidden="true"></span><div>
-              <h2 id="agent-detail-heading" tabindex="-1">Agent actions</h2>
-              <p id="agent-detail-name"></p>
-            </div></div>
-            <button class="agent-detail-close" id="agent-detail-close" type="button" aria-label="Close agent details" data-tip title="Close agent details"></button>
-          </header>
-          <div class="agent-detail-body" id="agent-detail-body"></div>
-        </aside>
-        <form class="composer" id="composer" aria-label="Start a run">
-          <div class="composer-draft">
-            <label for="composer-goal">What would you like to work on?</label>
-            <textarea id="composer-goal" name="goal" placeholder="Describe the task and what you want back…" maxlength="8000" rows="3"></textarea>
-          </div>
-          <ul class="composer-attachments" id="composer-attachments" aria-label="Attached files" hidden></ul>
-          <div class="composer-examples" aria-label="Example prompts">
-            <button type="button" data-draft="Read the Fly Sprites JavaScript SDK documentation. Delegate research on setup and checkpointing, then write a quick-start guide with source links.">Research an SDK</button>
-            <button type="button" data-draft="Plan a small-team workshop on documenting software decisions. Delegate the agenda and exercises, then combine them into a practical workshop plan.">Plan a workshop</button>
-            <button type="button" data-draft="Compare three approaches for keeping a small open-source project's documentation current. Return a concise recommendation and checklist.">Compare approaches</button>
-          </div>
-          <div class="composer-actions axis-island">
-            <input id="composer-files" type="file" accept=".pdf,.docx,.xlsx,.pptx,.csv,.tsv,.txt,.md,.markdown,.json,image/png,image/jpeg,image/webp" multiple hidden>
-            <button class="composer-attach axis-icon-button" id="composer-attach" type="button" aria-label="Attach files or photos" aria-describedby="composer-file-limit" data-icon="plus" data-tip title="Attach files or photos" disabled>
-              <span class="axis-icon-fallback" aria-hidden="true">+</span>
-            </button>
-            <span class="sr-only" id="composer-file-limit">Attach up to four files, 5 MB each. Drop files onto the composer to add them.</span>
-            <button class="composer-submit" id="composer-submit" type="submit" data-icon="send" disabled>Start run</button>
-          </div>
-          <div class="composer-feedback">
-            <p id="composer-status" role="status" hidden></p>
-          </div>
-        </form>
-
-        <aside class="panel inspector run-inspector" aria-labelledby="inspector-heading">
-          <div class="panel-heading">
-            <div><h2 id="inspector-heading">Inspector</h2><span class="panel-context" id="inspector-context"></span></div>
-          </div>
-          <div class="tabs axis-island" role="tablist" aria-label="Inspector view">
-            <button class="axis-icon-button" id="tab-event" role="tab" aria-selected="true" aria-controls="inspector-content" aria-label="Event" type="button" data-tab="event" data-icon="activity" data-tip title="Event"><span class="axis-icon-fallback" aria-hidden="true">Event</span></button>
-            <button class="axis-icon-button" id="tab-sources" role="tab" aria-selected="false" aria-controls="inspector-content" aria-label="Sources" tabindex="-1" type="button" data-tab="sources" data-icon="folder" data-tip title="Sources"><span class="axis-icon-fallback" aria-hidden="true">Sources</span></button>
-            <button class="axis-icon-button" id="tab-output" role="tab" aria-selected="false" aria-controls="inspector-content" aria-label="Output" tabindex="-1" type="button" data-tab="output" data-icon="output" data-tip title="Output"><span class="axis-icon-fallback" aria-hidden="true">Output</span></button>
-          </div>
-          <div id="inspector-content" class="inspector-content" role="tabpanel" aria-labelledby="tab-event" tabindex="0">
-            <p class="empty-text">Open the run journal and select an event to see what happened.</p>
-          </div>
-        </aside>
+        <h3>Try a prompt</h3>
+        <div class="composer-examples" aria-label="Example prompts">
+          <button type="button" data-draft="Read the Fly Sprites JavaScript SDK documentation. Delegate research on setup and checkpointing, then write a quick-start guide with source links.">Research an SDK</button>
+          <button type="button" data-draft="Plan a small-team workshop on documenting software decisions. Delegate the agenda and exercises, then combine them into a practical workshop plan.">Plan a workshop</button>
+          <button type="button" data-draft="Compare three approaches for keeping a small open-source project's documentation current. Return a concise recommendation and checklist.">Compare approaches</button>
+        </div>
+        <a class="studio-help-review axis-icon-button" href="/review" data-icon="review"><span>Run review</span></a>
       </div>
+    </section>
 
-      <section class="panel activity" aria-labelledby="activity-heading">
-        <div class="panel-heading activity-heading">
-          <div><h2 id="activity-heading">Activity</h2><span class="panel-context" id="timeline-context">No events</span></div>
-          <div class="play-controls axis-island" role="group" aria-label="Timeline playback">
-            <button class="icon-button axis-icon-button" id="step-back" type="button" aria-label="Previous event" data-icon="previous" data-tip title="Previous event"><span class="axis-icon-fallback" aria-hidden="true">‹</span></button>
-            <button class="icon-button axis-icon-button play-button" id="play" type="button" aria-label="Play timeline" data-icon="play" data-tip title="Play timeline"><span class="axis-icon-fallback" id="play-label" aria-hidden="true">▶</span></button>
-            <button class="icon-button axis-icon-button" id="step-next" type="button" aria-label="Next event" data-icon="next" data-tip title="Next event"><span class="axis-icon-fallback" aria-hidden="true">›</span></button>
-            <button class="live-button axis-icon-button" id="follow" type="button" aria-label="Follow latest event" aria-pressed="true" data-icon="follow" data-tip title="Follow latest event"><span class="axis-icon-fallback" aria-hidden="true">Follow</span></button>
+    <section class="panel activity studio-flyout" id="studio-activity" aria-labelledby="activity-heading" hidden>
+      <div class="panel-heading">
+        <div>
+          <h2 id="activity-heading" tabindex="-1">Activity</h2>
+          <span class="panel-context" id="timeline-context">No events</span>
+        </div>
+        <button class="studio-flyout-close axis-icon-button" type="button" data-workspace-close aria-label="Close activity" data-icon="close" data-tip><span class="axis-icon-fallback" aria-hidden="true">×</span></button>
+      </div>
+      <div class="studio-playback">
+        <div class="play-controls axis-island" role="group" aria-label="Timeline playback">
+          <button class="icon-button axis-icon-button" id="step-back" type="button" aria-label="Previous event" data-icon="previous" data-tip><span class="axis-icon-fallback" aria-hidden="true">‹</span></button>
+          <button class="icon-button axis-icon-button play-button" id="play" type="button" aria-label="Play timeline" data-icon="play" data-tip><span class="axis-icon-fallback" id="play-label" aria-hidden="true">▶</span></button>
+          <button class="icon-button axis-icon-button" id="step-next" type="button" aria-label="Next event" data-icon="next" data-tip><span class="axis-icon-fallback" aria-hidden="true">›</span></button>
+          <button class="live-button axis-icon-button" id="follow" type="button" aria-label="Follow latest event" aria-pressed="true" data-icon="follow" data-tip><span class="axis-icon-fallback" aria-hidden="true">Follow</span></button>
+        </div>
+        <button class="axis-icon-button studio-event-inspect" type="button" data-workspace-panel="studio-inspector" data-workspace-tab="event" aria-controls="studio-inspector" aria-expanded="false" aria-label="Inspect selected event" data-icon="panel" data-tip><span class="axis-icon-fallback" aria-hidden="true">Inspect</span></button>
+      </div>
+      <div class="timeline">
+        <label class="sr-only" for="cursor">Execution timeline</label>
+        <input id="cursor" type="range" min="0" max="0" value="0" disabled>
+        <output id="cursor-value" for="cursor">—</output>
+      </div>
+      <details class="activity-journal" id="activity-journal">
+        <summary>Run journal</summary>
+        <div id="activity-feed" class="activity-feed" tabindex="0" aria-label="Activity events">
+          <p id="activity-empty" class="empty-text">Waiting for the first event.</p>
+          <ol id="event-list" aria-label="Event timeline"></ol>
+        </div>
+      </details>
+    </section>
+
+    <aside class="panel inspector run-inspector studio-flyout" id="studio-inspector" aria-labelledby="inspector-heading" hidden>
+      <div class="panel-heading">
+        <div><h2 id="inspector-heading" tabindex="-1">Inspector</h2><span class="panel-context" id="inspector-context"></span></div>
+        <button class="studio-flyout-close axis-icon-button" type="button" data-workspace-close aria-label="Close inspector" data-icon="close" data-tip><span class="axis-icon-fallback" aria-hidden="true">×</span></button>
+      </div>
+      <div class="tabs axis-island" role="tablist" aria-label="Inspector view">
+        <button class="axis-icon-button" id="tab-event" role="tab" aria-selected="true" aria-controls="inspector-content" aria-label="Event" type="button" data-tab="event" data-icon="activity" data-tip><span class="axis-icon-fallback" aria-hidden="true">Event</span></button>
+        <button class="axis-icon-button" id="tab-sources" role="tab" aria-selected="false" aria-controls="inspector-content" aria-label="Sources" tabindex="-1" type="button" data-tab="sources" data-icon="folder" data-tip><span class="axis-icon-fallback" aria-hidden="true">Sources</span></button>
+        <button class="axis-icon-button" id="tab-output" role="tab" aria-selected="false" aria-controls="inspector-content" aria-label="Output" tabindex="-1" type="button" data-tab="output" data-icon="output" data-tip><span class="axis-icon-fallback" aria-hidden="true">Output</span></button>
+      </div>
+      <div id="inspector-content" class="inspector-content" role="tabpanel" aria-labelledby="tab-event" tabindex="0">
+        <p class="empty-text">Open the run journal and select an event to see what happened.</p>
+      </div>
+    </aside>
+
+    <aside class="panel agent-inspector studio-flyout" id="agent-inspector" aria-labelledby="agent-detail-heading" hidden>
+      <header class="agent-detail-header">
+        <div class="agent-detail-title"><span id="agent-detail-icon" class="agent-detail-icon" aria-hidden="true"></span><div>
+          <h2 id="agent-detail-heading" tabindex="-1">Agent actions</h2>
+          <p id="agent-detail-name"></p>
+        </div></div>
+        <button class="agent-detail-close" id="agent-detail-close" type="button" aria-label="Close agent details" data-tip></button>
+      </header>
+      <div class="agent-detail-body" id="agent-detail-body"></div>
+    </aside>
+
+    <div class="studio-composer-slot">
+      <form class="composer" id="composer" aria-label="Start a run">
+        <div class="composer-feedback">
+          <p id="composer-status" role="status" hidden></p>
+          <p id="composer-voice-status" role="status" hidden></p>
+        </div>
+        <ul class="composer-attachments" id="composer-attachments" aria-label="Attached files" hidden></ul>
+        <div class="composer-bar">
+          <input id="composer-files" type="file" accept=".pdf,.docx,.xlsx,.pptx,.csv,.tsv,.txt,.md,.markdown,.json,image/png,image/jpeg,image/webp" multiple hidden>
+          <button class="composer-attach axis-icon-button" id="composer-attach" type="button" aria-label="Attach files or photos" aria-describedby="composer-file-limit" data-icon="plus" data-tip disabled><span class="axis-icon-fallback" aria-hidden="true">+</span></button>
+          <span class="sr-only" id="composer-file-limit">Attach up to four files, 5 MB each. Drop files onto the composer to add them.</span>
+          <div class="composer-draft">
+            <label class="sr-only" for="composer-goal">Describe your task</label>
+            <textarea id="composer-goal" name="goal" placeholder="Give Axis a task…" maxlength="8000" rows="1"></textarea>
+          </div>
+          <div class="composer-actions">
+            <button class="composer-voice axis-icon-button" id="composer-voice" type="button" aria-label="Start voice mode" aria-pressed="false" data-icon="mic" data-tip><span class="axis-icon-fallback" aria-hidden="true">●</span></button>
+            <button class="composer-submit axis-icon-button" id="composer-submit" type="submit" aria-label="Send task" data-icon="send-arrow" data-tip disabled><span class="axis-icon-fallback" aria-hidden="true">↑</span></button>
           </div>
         </div>
-        <div class="timeline">
-          <label class="sr-only" for="cursor">Execution timeline</label>
-          <input id="cursor" type="range" min="0" max="0" value="0" disabled>
-          <output id="cursor-value" for="cursor">—</output>
-        </div>
-        <details class="activity-journal" id="activity-journal">
-          <summary>Run journal</summary>
-          <div id="activity-feed" class="activity-feed" tabindex="0" aria-label="Activity events">
-            <p id="activity-empty" class="empty-text">Waiting for the first event.</p>
-            <ol id="event-list" aria-label="Event timeline"></ol>
-          </div>
-        </details>
-      </section>
+      </form>
     </div>
-    <footer class="studio-footer"><span id="run-id"></span><a class="axis-icon-button" href="/review" aria-label="Open completed run review" data-icon="review" data-tip title="Open completed run review"><span class="axis-icon-fallback" aria-hidden="true">↗</span></a></footer>
   </main>
+
   <div class="agent-menu" id="agent-menu" role="menu" aria-label="Agent menu" hidden>
     <div class="agent-menu-heading" role="presentation" aria-hidden="true"><span class="agent-menu-dot"></span><span id="agent-menu-title"></span></div>
     <button type="button" role="menuitem" tabindex="-1" data-agent-command="actions">View actions</button>

@@ -1,0 +1,205 @@
+#composer {
+  --composer-ink: #312853;
+  --composer-muted: #5f5875;
+  --composer-control-size: 45px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 0;
+  color: var(--composer-ink);
+  border: 0;
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+#composer .composer-bar {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding: 7px;
+  min-height: 61px;
+  border: 1px solid #f9f4ffd9;
+  border-radius: 32px;
+  background:
+    radial-gradient(ellipse at 28% -125%, #fff 0, #fff9 45%, transparent 77%),
+    linear-gradient(168deg, #f9f4fff1, #e4def4d9 55%, #e5ddf3ea);
+  box-shadow: inset 0 1px 1px #fff, inset 0 -1px 1px #f4eaffb3,
+    0 0 0 1px #cdbdff52, 0 13px 39px #0705265e, 0 4px 13px #0f0c353e;
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+  backdrop-filter: blur(24px) saturate(155%);
+  transition: box-shadow 230ms var(--axis-ease), border-color 230ms var(--axis-ease);
+}
+
+#composer .composer-bar:focus-within {
+  border-color: #fffffff0;
+  box-shadow: inset 0 1px 1px #fff, inset 0 -1px 1px #f4eaffb3,
+    0 0 0 2px #bfacf68c, 0 14px 38px #0b082a69, 0 0 28px #9a79fd35;
+}
+
+#composer[data-file-drop] .composer-bar {
+  border-color: #b199ff;
+  outline: 2px dashed #9875f3;
+  outline-offset: -4px;
+  background: #f0e9ffe8;
+}
+
+#composer .composer-draft { grid-column: auto; align-self: end; min-width: 0; }
+
+#composer textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--composer-control-size);
+  max-height: 136px;
+  margin: 0;
+  padding: 11px 5px;
+  resize: none;
+  border: 0;
+  outline: none;
+  border-radius: 15px;
+  color: var(--composer-ink);
+  background: transparent;
+  box-shadow: none;
+  font-size: 16px;
+  font-weight: 520;
+  line-height: 23px;
+  letter-spacing: -.017em;
+  scrollbar-width: thin;
+  scrollbar-color: #7564a099 transparent;
+}
+
+#composer textarea:focus { box-shadow: none; }
+#composer textarea::placeholder { color: var(--composer-muted); opacity: .91; }
+
+#composer .composer-actions {
+  display: flex;
+  justify-content: end;
+  align-items: end;
+  gap: 5px;
+}
+
+#composer .composer-bar :is(.composer-attach, .composer-voice, .composer-submit) {
+  position: relative;
+  min-width: var(--composer-control-size);
+  min-height: var(--composer-control-size);
+  width: var(--composer-control-size);
+  height: var(--composer-control-size);
+  padding: 0;
+  border: 1px solid #fff9;
+  border-radius: 50%;
+  color: #4a3d70;
+  background: linear-gradient(157deg, #fffafdf0, #efe5ff9c);
+  box-shadow: inset 0 1px #fff, 0 2px 5px #3528591c;
+}
+
+#composer .composer-bar :is(.composer-attach, .composer-voice):not(:disabled):hover {
+  color: #3d2b68;
+  background: #fbf6ff;
+  border-color: #fff;
+}
+
+#composer .composer-bar .composer-submit {
+  color: white;
+  border-color: #8070cdb3;
+  background: linear-gradient(146deg, #8470e0, #4c399a 79%);
+  box-shadow: inset 0 1px #f9eaff7d, 0 3px 9px #35245e5e;
+}
+
+#composer .composer-bar .composer-submit:not(:disabled):hover {
+  background: linear-gradient(146deg, #937de8, #49348f 79%);
+}
+
+#composer .composer-bar .composer-submit:disabled {
+  color: #f7f1ff;
+  opacity: .58;
+  background: linear-gradient(146deg, #9181b6, #655780);
+  box-shadow: inset 0 1px #f5e8ff84;
+}
+
+#composer .composer-bar .composer-submit .axis-glyph { width: 20px; height: 20px; stroke-width: 2.2; }
+#composer .composer-bar .composer-attach .axis-glyph { width: 20px; height: 20px; stroke-width: 1.9; }
+
+#composer .composer-voice[aria-pressed='true'] {
+  color: #482888;
+  border-color: #bda4f8;
+  background: linear-gradient(145deg, #f9edff, #dec9fb);
+  box-shadow: inset 0 1px #fff, 0 0 11px #b78ae86b;
+}
+
+#composer .composer-voice:is([data-voice-state='listening'], [data-voice-state='speaking'])::after {
+  position: absolute;
+  inset: -4px;
+  z-index: -1;
+  border: 1px solid #c8a6ff;
+  border-radius: 50%;
+  content: '';
+  animation: composer-voice-pulse 2.1s ease-in-out infinite;
+}
+
+@keyframes composer-voice-pulse {
+  0%, 100% { opacity: .42; transform: scale(.92); }
+  50% { opacity: .93; transform: scale(1.09); }
+}
+
+#composer .composer-feedback:has(:not([hidden])) {
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+}
+
+#composer .composer-feedback p {
+  max-width: min(100%, 420px);
+  padding: 6px 12px;
+  border: 1px solid #d7cff8e6;
+  border-radius: 16px;
+  color: #3f315e;
+  background: #f9f4ffe8;
+  box-shadow: 0 4px 13px #0b09274d;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+#composer .composer-feedback p[data-tone='error'] { color: #7e254d; background: #ffedf7ef; }
+#composer .composer-feedback p[data-tone='success'] { color: #216350; background: #eef9f4ed; }
+
+#composer .composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-inline: 9px;
+}
+
+#composer .composer-file-chip {
+  max-width: min(100%, 250px);
+  border-color: #fff9;
+  border-radius: 18px;
+  background: #f8f2ffe8;
+  box-shadow: 0 3px 12px #0a082547;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+@media (max-width: 580px) {
+  #composer { --composer-control-size: 44px; gap: 5px; }
+  #composer .composer-bar { min-height: 57px; padding: 6px; gap: 5px; }
+  #composer textarea { padding-inline: 3px; }
+  #composer .composer-actions { gap: 3px; }
+  #composer .composer-feedback p { hyphens: auto; }
+}
+
+@media (pointer: coarse) {
+  #composer .composer-file-remove { min-width: 37px; min-height: 37px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #composer .composer-bar { transition: none; }
+  #composer .composer-voice::after { animation: none; }
+}

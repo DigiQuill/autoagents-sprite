@@ -1,3 +1,5 @@
+import { createStudioVoice } from './studio-voice.js';
+
 const form = document.querySelector('#composer');
 const goal = document.querySelector('#composer-goal');
 const submit = document.querySelector('#composer-submit');
@@ -5,9 +7,10 @@ const status = document.querySelector('#composer-status');
 const filePicker = document.querySelector('#composer-files');
 const attach = document.querySelector('#composer-attach');
 const attachmentList = document.querySelector('#composer-attachments');
-const featuredRun = document.querySelector('#composer-featured');
+const voiceButton = document.querySelector('#composer-voice');
+const voiceStatus = document.querySelector('#composer-voice-status');
 const watchRunKey = 'axis:watch-run';
-const lastRunKey = 'axis:last-run';
+const pendingStatuses = new Set(['running', 'queued', 'preparing']);
 const runIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const supportedFile = /\.(?:pdf|docx|xlsx|pptx|csv|tsv|txt|md|markdown|json|png|jpe?g|webp)$/i;
 const maxFileBytes = 5 * 1024 * 1024;
@@ -15,40 +18,30 @@ const maxFiles = 4;
 const attached = [];
 let busy = false;
 let dragDepth = 0;
-let visibleRun = readRun(watchRunKey);
-let lastRun = readRun(lastRunKey) ?? visibleRun;
-
-function readRun(key) {
-  try {
-    const id = sessionStorage.getItem(key);
-    return runIdPattern.test(id ?? '') ? id : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveRun(key, id) {
-  try {
-    if (id) sessionStorage.setItem(key, id);
-    else sessionStorage.removeItem(key);
-  } catch {
-    // Selection remains active in memory if the browser blocks session storage.
-  }
-}
+let runInProgress = false;
+let statusTimer;
 
 function showStatus(text = '', tone = '') {
+  clearTimeout(statusTimer);
   status.textContent = text;
   status.dataset.tone = tone;
   status.hidden = !text;
+  if (tone === 'success') statusTimer = setTimeout(() => showStatus(), 5_000);
 }
 
 function renderSubmit() {
-  submit.disabled = busy;
+  submit.disabled = busy || runInProgress || (!goal.value.trim() && !attached.length);
   filePicker.disabled = busy;
   attach.disabled = busy;
   attach.setAttribute('aria-label', attached.length ? 'Attach files or photos, ' + attached.length + ' attached' : 'Attach files or photos');
   form.setAttribute('aria-busy', String(busy));
   for (const button of attachmentList.querySelectorAll('button')) button.disabled = busy;
+}
+
+function fitDraft() {
+  goal.style.height = '0';
+  goal.style.height = Math.min(136, goal.scrollHeight) + 'px';
+  renderSubmit();
 }
 
 function sizeLabel(bytes) {
@@ -136,32 +129,17 @@ function encodeAttachment(file) {
   });
 }
 
-function renderScope() {
-  featuredRun.hidden = !lastRun;
-  featuredRun.textContent = visibleRun ? 'View featured run' : 'Return to my run';
-}
-
-function selectRun(id) {
-  visibleRun = id;
-  saveRun(watchRunKey, id);
-  if (id && id !== lastRun) {
-    lastRun = id;
-    saveRun(lastRunKey, id);
-  }
-  renderScope();
-  window.dispatchEvent(new CustomEvent('axis:watch-run', { detail: { id } }));
-}
-
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (busy) return;
-  const draft = goal.value.trim();
+async function submitRun({ previousRunId, fromVoice = false } = {}) {
+  if (busy || runInProgress) return;
+  const original = goal.value;
+  const draft = original.trim();
   if (!draft && !attached.length) {
     showStatus('Enter a task or attach a file to start a run.', 'error');
     goal.focus();
     return;
   }
 
+  if (!fromVoice) voice?.reset();
   busy = true;
   renderSubmit();
   showStatus(attached.length ? 'Reading your attachments…' : 'Starting your run…');
@@ -175,7 +153,8 @@ form.addEventListener('submit', async (event) => {
     const response = await fetch('/api/studio/compose', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ goal: draft, ...(attachments.length ? { attachments } : {}) }),
+      body: JSON.stringify({ goal: draft, ...(attachments.length && { attachments }),
+        ...(runIdPattern.test(previousRunId ?? '') && { previousRunId }) }),
     });
     if (response.status === 401) {
       window.location.assign('/unlock?next=%2Fstudio');
@@ -188,21 +167,41 @@ form.addEventListener('submit', async (event) => {
       return;
     }
 
-    selectRun(data.id);
+    runInProgress = true;
+    window.dispatchEvent(new CustomEvent(watchRunKey, { detail: { id: data.id } }));
+    if (goal.value === original) {
+      goal.value = '';
+      fitDraft();
+      if (matchMedia('(pointer: coarse)').matches && document.activeElement === goal) goal.blur();
+    }
     attached.length = 0;
     renderAttachments();
-    showStatus('Run started. Follow its agents in Agent space.', 'success');
-    if (matchMedia('(max-width: 760px)').matches) {
-      document.querySelector('.graph')?.scrollIntoView({
-        block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-      });
-    }
+    if (fromVoice) showStatus();
+    else showStatus('Run started.', 'success');
+    return data.id;
   } catch {
     showStatus('Could not reach Studio. Check your connection and try again.', 'error');
   } finally {
     busy = false;
     renderSubmit();
   }
+}
+
+const voice = voiceButton && voiceStatus ? createStudioVoice({
+  button: voiceButton,
+  status: voiceStatus,
+  canStart: () => busy ? 'Your request is being sent.' : runInProgress ? 'Voice is available when the current run finishes.' : '',
+  sendTranscript(transcript, previousRunId) {
+    const draft = [goal.value.trim(), transcript].filter(Boolean).join(' ');
+    goal.value = draft.slice(0, goal.maxLength);
+    fitDraft();
+    return submitRun({ previousRunId, fromVoice: true });
+  },
+}) : null;
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  void submitRun();
 });
 
 attach.addEventListener('click', () => filePicker.click());
@@ -234,33 +233,36 @@ form.addEventListener('drop', (event) => {
   addFiles(event.dataTransfer.files);
 });
 
-for (const example of form.querySelectorAll('[data-draft]')) {
+for (const example of document.querySelectorAll('[data-draft]')) {
   example.addEventListener('click', () => {
     goal.value = example.dataset.draft;
+    fitDraft();
     goal.focus();
     goal.setSelectionRange(goal.value.length, goal.value.length);
+    window.dispatchEvent(new CustomEvent('axis:prompt-chosen'));
   });
 }
 
+goal.addEventListener('input', fitDraft);
 goal.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing && !submit.disabled) {
+  if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.isComposing && event.keyCode !== 229 && !submit.disabled) {
     event.preventDefault();
     form.requestSubmit();
   }
 });
 
-featuredRun.addEventListener('click', () => {
-  selectRun(visibleRun ? null : lastRun);
-  showStatus();
+window.addEventListener('axis:run-updated', ({ detail }) => {
+  if (!detail?.id) return;
+  runInProgress = pendingStatuses.has(detail.status);
+  renderSubmit();
 });
-window.addEventListener('axis:watch-run', ({ detail }) => {
-  if (detail?.id === null && visibleRun) {
-    visibleRun = lastRun = null;
-    saveRun(watchRunKey, null);
-    saveRun(lastRunKey, null);
-    showStatus('That run is unavailable. The featured run is open.');
-    renderScope();
+window.addEventListener(watchRunKey, ({ detail }) => {
+  if (detail?.id === null) {
+    runInProgress = false;
+    voice?.reset();
+    showStatus(detail.reason === 'unavailable' ? 'That run is unavailable.' : '');
+    renderSubmit();
   }
 });
-renderScope();
-renderSubmit();
+
+fitDraft();
