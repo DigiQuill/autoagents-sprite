@@ -104,7 +104,7 @@ Set `AXIS_SITE_PASSWORD` to a separate password of 20 to 256 characters in the S
 
 The microphone opens a private ElevenLabs conversation. Spoken requests enter the same Axis composer as written requests, and completed run summaries come back as speech. Follow-up turns carry recent context for the current voice session.
 
-Grant the selected Sprite access to the native ElevenLabs connector and set `ELEVENLABS_AGENT_ID` to a private ElevenAgents relay. Configure the relay to use `https://axisagent.cc/api/studio/voice/relay/v1/chat/completions` as its custom Chat Completions endpoint, allow client custom LLM extra parameters, and disable backup models. The Sprite issues short-lived conversation credentials and authorizes reply playback against the owning Studio run. Axis uses its configured inference backend for the task.
+Grant the selected Sprite access to the native ElevenLabs connector and set `ELEVENLABS_AGENT_ID` to a private ElevenAgents relay. Set the relay’s custom model API type to Chat Completions and its base URL to `https://axisagent.cc/api/studio/voice/relay/v1`. ElevenLabs appends `/chat/completions`. Allow client custom LLM extra parameters and disable backup models. The Sprite issues short-lived conversation credentials and authorizes reply playback against the owning Studio run. Axis uses its configured inference backend for the task.
 
 ### Files in Studio
 
