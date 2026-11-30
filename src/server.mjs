@@ -38,7 +38,11 @@ const siteOrigins = new Set(['https://axisagent.cc', 'https://mcp-autoagents-hac
   'http://localhost:' + port, 'http://127.0.0.1:' + port]);
 const pagePaths = new Set(['/', '/studio', '/studio/', '/review', '/review/', '/demo', '/demo/']);
 const demoDirectory = join(dataDir, 'demo');
-const demoRecordings = [1, 2, 3].map(number => ({ filename: `recording-${number}.mp4`, title: `Recording ${number}` }));
+const demoRecordings = [
+  { filename: 'recording-1.mp4', title: 'Research an SDK with specialists' },
+  { filename: 'recording-2.mp4', title: 'Turn a CSV into a verified chart' },
+  { filename: 'recording-3.mp4', title: 'Recording 3' },
+];
 const demoMedia = new Map(demoRecordings.map(({ filename }) => ['/demo-media/' + filename, join(demoDirectory, filename)]));
 const examplesByGoal = new Map(Object.values(studioExamples).map(example => [example.goal, example]));
 const limits = {
@@ -241,9 +245,16 @@ async function execute(run, attachments) {
     const tools = example ? Object.fromEntries(example.tools.filter(name => Object.hasOwn(availableTools, name))
       .map(name => [name, availableTools[name]])) : availableTools;
     const requestedFiles = run.studioSession ? requestedOutputs(run.goal) : [];
+    let modelCalls = 0;
     const result = await runAgent({
       goal: run.goal,
-      complete: provider.complete,
+      complete(request) {
+        if (provider.maxCallsPerRun && modelCalls >= provider.maxCallsPerRun) {
+          throw new Error('This run reached its model request limit.');
+        }
+        modelCalls += 1;
+        return provider.complete(request);
+      },
       tools: run.deliverable ? { github_read: tools.github_read } : tools,
       requiredRootTasks: example?.tasks,
       limits: run.studioSession ? {

@@ -64,6 +64,130 @@ export function gatewayUrl(raw, provider) {
   return url;
 }
 
+const openaiReasoningEfforts = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const openaiBudgetErrors = new Set(['insufficient_quota', 'billing_hard_limit_reached', 'billing_not_active']);
+const openaiRateErrors = new Set(['rate_limit_exceeded', 'rate_limit_error', 'request_rate_limit_exceeded', 'server_overloaded']);
+const modelCheckIntervalMs = 60_000;
+
+function openaiMessages(messages, responses) {
+  return messages.map(({ role, content, images }) => {
+    if (role !== 'user' || !images?.length) return { role, content };
+    const imageUrls = images.map(image => 'data:image/jpeg;base64,' + image);
+    const parts = responses
+      ? [{ type: 'input_text', text: content }, ...imageUrls.map(image_url => ({ type: 'input_image', image_url, detail: 'auto' }))]
+      : [{ type: 'text', text: content }, ...imageUrls.map(url => ({ type: 'image_url', image_url: { url, detail: 'auto' } }))];
+    return { role, content: parts };
+  });
+}
+
+async function requestOpenAI(url, options) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    options.signal?.throwIfAborted();
+    const response = await fetch(url, options);
+    if (response.ok) return response.json();
+
+    // Retry only a confirmed rate-limit rejection. Replaying a request after a
+    // transport or server error could generate and charge for a second answer.
+    if (response.status !== 429) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error('OpenAI returned HTTP ' + response.status + '.');
+    }
+    const { error } = (await response.json().catch(() => null)) ?? {};
+    options.signal?.throwIfAborted();
+    if (openaiBudgetErrors.has(error?.code) || openaiBudgetErrors.has(error?.type)) {
+      throw new Error('OpenAI API quota or billing limit reached (HTTP 429).');
+    }
+    const after = response.headers.get('retry-after');
+    const requestedDelay = after === null ? 500 : /^\d+(?:\.\d+)?$/.test(after)
+      ? Number(after) * 1000 : Date.parse(after) - Date.now();
+    const confirmedRateLimit = after !== null || openaiRateErrors.has(error?.code) || openaiRateErrors.has(error?.type);
+    if (attempt || !confirmedRateLimit || !Number.isFinite(requestedDelay) || requestedDelay > 2000) {
+      throw new Error('OpenAI API rate limited the request (HTTP 429).');
+    }
+    await delay(Math.max(0, requestedDelay), null, { signal: options.signal });
+  }
+}
+
+function createOpenAIProvider(env, url, apiKey) {
+  const model = env.MODEL_ID;
+  const effort = env.MODEL_REASONING_EFFORT || 'medium';
+  if (!openaiReasoningEfforts.has(effort)) throw new Error('Set a valid MODEL_REASONING_EFFORT for OpenAI.');
+  const configuredLimit = env.MODEL_MAX_COMPLETION_TOKENS ? Number(env.MODEL_MAX_COMPLETION_TOKENS) : undefined;
+  if (configuredLimit !== undefined && (!Number.isSafeInteger(configuredLimit) || configuredLimit < 256 || configuredLimit > 8192)) {
+    throw new Error('MODEL_MAX_COMPLETION_TOKENS must be an integer from 256 to 8192.');
+  }
+  const responses = url.pathname.endsWith('/responses');
+  const modelUrl = new URL(url);
+  modelUrl.pathname = url.pathname.replace(/\/(?:chat\/completions|responses)$/, '/models/' + encodeURIComponent(model));
+  const authorization = apiKey ? { authorization: 'Bearer ' + apiKey } : {};
+  let lastInference = 0;
+  let checkedAt = 0;
+  let modelReady = false;
+  let checking;
+
+  async function checkModel() {
+    try {
+      const response = await fetch(modelUrl, { headers: authorization, redirect: 'error', signal: AbortSignal.timeout(2500) });
+      if (response.ok) return (await response.json()).id === model;
+      // Some connector policies only expose the inference route. An API model
+      // error is definitive, while a gateway route rejection can use a recent
+      // successful inference as evidence without paying for a probe.
+      const routeUnavailable = !apiKey && [404, 405, 501].includes(response.status);
+      if (routeUnavailable) {
+        const { error } = (await response.json().catch(() => null)) ?? {};
+        return error?.code !== 'model_not_found' && Date.now() - lastInference < modelCheckIntervalMs;
+      }
+      await response.body?.cancel().catch(() => {});
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  return {
+    name: 'openai/' + model,
+    visualInput: true,
+    maxCallsPerRun: 32,
+    async ready() {
+      if (Date.now() - checkedAt < modelCheckIntervalMs) return modelReady;
+      checking ??= checkModel().then(result => {
+        checkedAt = Date.now();
+        modelReady = result;
+        return result;
+      }).finally(() => { checking = undefined; });
+      return checking;
+    },
+    async complete({ messages, signal, fileWork }) {
+      const input = openaiMessages(messages, responses);
+      const limit = configuredLimit ?? (fileWork ? 3600 : 2400);
+      const settings = responses ? {
+        input, reasoning: { effort }, max_output_tokens: limit, text: { format: { type: 'json_object' } },
+      } : {
+        messages: input, reasoning_effort: effort, max_completion_tokens: limit, response_format: { type: 'json_object' },
+      };
+      const payload = await requestOpenAI(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authorization },
+        body: JSON.stringify({ model, store: false, service_tier: 'default', ...settings }),
+        redirect: 'error',
+        signal,
+      });
+      const choice = payload.choices?.[0];
+      if (choice?.finish_reason === 'length' || payload.incomplete_details?.reason === 'max_output_tokens') {
+        throw new Error('OpenAI reached the configured completion token limit.');
+      }
+      const content = responses
+        ? payload.output?.filter(item => item.type === 'message').flatMap(item => item.content ?? [])
+          .filter(part => part.type === 'output_text').map(part => part.text).join('')
+        : choice?.message?.content;
+      if (typeof content !== 'string' || !content.trim()) throw new Error('OpenAI returned no decision.');
+      lastInference = Date.now();
+      if (!modelReady) checkedAt = 0;
+      return content;
+    },
+  };
+}
+
 async function runCodex(messages, signal, model) {
   const directory = await mkdtemp(join(tmpdir(), 'autoagents-model-'));
   const output = join(directory, 'output.json');
@@ -138,12 +262,21 @@ export function createProvider(env = process.env) {
       },
     };
   }
-  if (backend !== 'gateway') throw new Error('MODEL_BACKEND must be codex, gateway, or ollama.');
+  if (backend === 'openai') {
+    const apiKey = env.OPENAI_API_KEY?.trim();
+    if (!env.MODEL_ID || !apiKey) throw new Error('Set MODEL_ID and OPENAI_API_KEY.');
+    return createOpenAIProvider(env, new URL('https://api.openai.com/v1/responses'), apiKey);
+  }
+  if (backend !== 'gateway') throw new Error('MODEL_BACKEND must be codex, gateway, ollama, or openai.');
   if (!env.MODEL_ID || !env.MODEL_GATEWAY_URL) throw new Error('Set MODEL_ID and MODEL_GATEWAY_URL.');
   const url = new URL(env.MODEL_GATEWAY_URL);
   const provider = url.pathname.split('/')[3];
   if (!['openai', 'openrouter'].includes(provider)) throw new Error('Select the OpenAI or OpenRouter gateway.');
   gatewayUrl(url, provider);
+  if (provider === 'openai') {
+    if (!/\/(?:chat\/completions|responses)$/.test(url.pathname)) throw new Error('Set the full OpenAI inference gateway URL.');
+    return createOpenAIProvider(env, url);
+  }
   if (!url.pathname.endsWith('/chat/completions')) throw new Error('Set the full chat completions gateway URL.');
   return {
     name: provider + '/' + env.MODEL_ID,

@@ -26,7 +26,7 @@ flowchart TD
 
         Tools["Scoped tool access"]
         Workspace["Linux workspace<br/>Saved and verified files"]
-        Inference["Model adapter<br/>Local Ollama for the published run"]
+        Inference["Model adapter<br/>OpenAI GPT-6.2 Sol via Sprites"]
         State[("SQLite<br/>Task tree, events, receipts")]
 
         Lead --> Research
@@ -78,7 +78,7 @@ npm run operator -- publish RUN_ID
 
 The [homepage](https://axisagent.cc/) replays the featured run in Studio’s 3D agent space. [Studio](https://axisagent.cc/studio) opens with an empty workspace in a new browser session, then streams the visitor’s own run. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. [Demo](https://axisagent.cc/demo) is the screen recording library. All pages and the event stream are served by the same Sprite. The browser handles animation locally.
 
-Cloudflare’s [Single Redirect rule](deploy/cloudflare/direct-sprite-redirect.json) forwards browser entry pages on `axisagent.cc` and `www.axisagent.cc` to the same path and query on the [Sprite’s HTTPS address](https://mcp-autoagents-hacksgiving-b4yjd.sprites.app/). The rule works on Cloudflare Free and executes before the Worker. The password gate, agent service, Ollama model, application files, SQLite journal, uploads, downloads, and live events all run on the Sprite. If Cloudflare DNS or the edge is unavailable, open the Sprite address directly. Existing branded-host sign-ins require one fresh unlock on the Sprite hostname because session cookies are host-scoped.
+Cloudflare’s [Single Redirect rule](deploy/cloudflare/direct-sprite-redirect.json) forwards browser entry pages on `axisagent.cc` and `www.axisagent.cc` to the same path and query on the [Sprite’s HTTPS address](https://mcp-autoagents-hacksgiving-b4yjd.sprites.app/). The rule works on Cloudflare Free and executes before the Worker. The password gate, agent service, application files, SQLite journal, uploads, downloads, and live events all run on the Sprite. For inference, Axis calls GPT-6.2 Sol at medium reasoning through the Sprite’s OpenAI connector. Axis schedules delegates and executes tools on the Sprite. OpenAI requests use the standard tier, with up to 32 model calls per run and completion limits of 2,400 tokens per call or 3,600 for file work. If Cloudflare DNS or the edge is unavailable, open the Sprite address directly. Existing branded-host sign-ins require one fresh unlock on the Sprite hostname because session cookies are host-scoped.
 
 The Cloudflare Worker deployment remains available for rollback and legacy requests. To roll back the entry routing, disable the `axis_sprite_continuity` rule in the zone’s `http_request_dynamic_redirect` entry point ruleset. With the Cloudflare CLI, use `cf rulesets entrypoint get` to identify the rule and `cf rulesets rules update` with the full rule body and `enabled` set to `false`. To deploy changes to the standby Worker, use the Cloudflare CLI.
 
@@ -88,7 +88,7 @@ node prepare.mjs
 cf deploy --prebuilt --zone axisagent.cc
 ```
 
-Run `node deploy/smoke.mjs` to verify both entry domains, TLS, the direct password gate, and Sprite health and readiness. The [availability workflow](.github/workflows/judging-availability.yml) runs the same checks from GitHub through December 2, 2026 Central time and supports manual dispatch. Readiness verifies the SQLite schema is queryable and, for Ollama, the configured model is installed. The health check does not spend model tokens or use a connector. The Sprite wakes on request and renews a native task hold while an agent run is active.
+Run `node deploy/smoke.mjs` to verify both entry domains, TLS, the direct password gate, and Sprite health and readiness. The [availability workflow](.github/workflows/judging-availability.yml) runs the same checks from GitHub through December 2, 2026 Central time and supports manual dispatch. Readiness verifies the SQLite schema is queryable and checks the configured model’s metadata for OpenAI or its local installation for Ollama. These checks do not spend model tokens. The Sprite wakes on request and renews a native task hold while an agent run is active.
 
 To request a deterministic Markdown deliverable after the agents finish gathering sources, pass a JSON file as the second argument to `start`. Specify `name`, a repository-relative Markdown `path`, exact second-level `headings`, and the literal `requiredText` strings to check. The engine reads through the GitHub connector, then the runtime assembles and checks the file and records each tool receipt.
 
