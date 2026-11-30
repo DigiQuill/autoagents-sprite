@@ -40,7 +40,7 @@ const pagePaths = new Set(['/', '/studio', '/studio/', '/review', '/review/', '/
 const demoDirectory = join(dataDir, 'demo');
 const demoRecordings = [1, 2, 3].map(number => ({ filename: `recording-${number}.mp4`, title: `Recording ${number}` }));
 const demoMedia = new Map(demoRecordings.map(({ filename }) => ['/demo-media/' + filename, join(demoDirectory, filename)]));
-const exampleTasks = new Map(Object.values(studioExamples).map(({ goal, tasks }) => [goal, tasks]));
+const examplesByGoal = new Map(Object.values(studioExamples).map(example => [example.goal, example]));
 const limits = {
   maxDepth: Number(process.env.MAX_DEPTH || 3),
   minCompletedDepth: Number(process.env.MIN_COMPLETED_DEPTH || 0),
@@ -235,16 +235,20 @@ async function execute(run, attachments) {
       GITHUB_REPOSITORY: publicRepository,
       GITHUB_REF: process.env.GITHUB_REF,
     } : process.env;
-    const tools = run.studioSession && prohibitsTools(run.goal) ? {} :
+    const example = run.studioSession && !attachments.length ? examplesByGoal.get(run.goal) : undefined;
+    const availableTools = run.studioSession && prohibitsTools(run.goal) ? {} :
       createTools(workspace(run.id), toolEnv, { attachments, visualInput: provider.visualInput });
+    const tools = example ? Object.fromEntries(example.tools.filter(name => Object.hasOwn(availableTools, name))
+      .map(name => [name, availableTools[name]])) : availableTools;
     const requestedFiles = run.studioSession ? requestedOutputs(run.goal) : [];
     const result = await runAgent({
       goal: run.goal,
       complete: provider.complete,
       tools: run.deliverable ? { github_read: tools.github_read } : tools,
-      requiredRootTasks: run.studioSession ? exampleTasks.get(run.goal) : undefined,
+      requiredRootTasks: example?.tasks,
       limits: run.studioSession ? {
         ...limits, minCompletedDepth: 0,
+        ...(example && { maxDepth: Math.min(1, limits.maxDepth) }),
         ...(prohibitsDelegation(run.goal) && { maxDepth: 0 }),
         ...(attachments.length || requestedFiles.length ? { maxTurns: 15 } : {}),
       } : limits,
