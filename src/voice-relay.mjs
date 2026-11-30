@@ -54,12 +54,8 @@ export function speakableRun(run) {
   return summary.length <= 1400 ? summary : summary.slice(0, 1370).replace(/\s+\S*$/, '') + '. The full result is in Studio.';
 }
 
-export function voiceCompletion(text, streaming) {
+export function voiceCompletion(text) {
   const identity = { id: 'chatcmpl-' + randomUUID(), created: Math.floor(Date.now() / 1000), model };
-  if (!streaming) return {
-    ...identity, object: 'chat.completion',
-    choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
-  };
   const frame = (delta, finish_reason) => 'data: ' + JSON.stringify({ ...identity, object: 'chat.completion.chunk',
     choices: [{ index: 0, delta, finish_reason }] }) + '\n\n';
   return frame({ role: 'assistant', content: text }, null) + frame({}, 'stop') + 'data: [DONE]\n\n';

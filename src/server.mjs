@@ -400,9 +400,8 @@ async function serveVoice(req, res, path, owner) {
   const id = voiceRelay.readReply(session, message);
   const text = id ? speakableRun(ownedRun(id, session.owner)) : message.startsWith('AXIS_REPLY:') ? '' : 'I heard you.';
   if (!text) return json(res, 404, { error: 'No spoken reply is available.' });
-  if (body?.stream !== true) return json(res, 200, voiceCompletion(text, false));
   res.writeHead(200, { ...headers, 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' });
-  return res.end(voiceCompletion(text, true));
+  return res.end(voiceCompletion(text));
 }
 
 function returnPath(candidate) {

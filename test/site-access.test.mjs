@@ -299,7 +299,9 @@ test('signed Studio voice relays an owned result and preserves spoken follow-up 
   assert.ok(session.sessionToken);
   const relayBody = message => ({ stream: true, messages: [{ role: 'user', content: message }],
     elevenlabs_extra_body: { axis_voice_session: session.sessionToken } });
-  assert.match(await (await post(relayPath, relayBody('A spoken question'))).text(), /I heard you/);
+  const acknowledgment = await post(relayPath, { ...relayBody('A spoken question'), stream: undefined });
+  assert.match(acknowledgment.headers.get('content-type'), /^text\/event-stream/);
+  assert.match(await acknowledgment.text(), /I heard you/);
 
   const started = await compose(request, { goal: 'Work directly. Remember the fixture code ORBIT-19.' }, cookie);
   assert.equal(started.status, 202);
