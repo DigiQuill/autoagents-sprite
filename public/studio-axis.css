@@ -218,13 +218,6 @@ body {
   background: #2b375d;
 }
 .live-button[aria-pressed=true] { color: #e0e7ff; border-color: #576caa; background: #2d3c68; }
-.latest-activity { min-height: 37px; padding-inline: 14px; background: #11162c; }
-.latest-activity:not(:disabled):hover { background: #1d2440; }
-.graph-beat { color: var(--accent-strong); border-color: #485687; background: #263154; }
-.graph-beat[data-kind=delegation] { color: #d5c3ff; border-color: #65528d; background: #302951; }
-.graph-beat[data-kind=tool] { color: #ffe0a6; border-color: #79634f; background: #483a39; }
-.graph-beat[data-kind=verification] { color: #9eedcf; border-color: #457360; background: #233f41; }
-.graph-beat[data-kind=error] { color: var(--danger); border-color: #80485f; background: #44273e; }
 
 .graph-viewport {
   isolation: isolate;
@@ -248,11 +241,13 @@ body {
   cursor: grab;
   outline-offset: -4px;
 }
-#axis-space canvas:active { cursor: grabbing; }
+#axis-space canvas[data-hovering='true'] { cursor: pointer; }
+#axis-space canvas[data-dragging='true'] { cursor: grabbing; }
 #axis-labels { z-index: 3; }
 #axis-labels .axis-label {
   --label-tone: #b0bbeb;
   position: absolute;
+  z-index: var(--axis-label-layer, 5);
   top: 0;
   left: 0;
   display: grid;
@@ -267,6 +262,7 @@ body {
   box-shadow: 0 3px 10px #060814a0, inset 0 1px #d6e1ff12;
   text-align: center;
   line-height: 1.2;
+  cursor: pointer;
   pointer-events: auto;
   touch-action: none;
 }
@@ -286,12 +282,13 @@ body {
 #axis-labels .axis-label[data-axis$='X'] { --direction: var(--axis-x); }
 #axis-labels .axis-label[data-axis$='Y'] { --direction: var(--axis-y); }
 #axis-labels .axis-label[data-axis$='Z'] { --direction: var(--axis-z); }
-#axis-labels .axis-label:is(:hover, :focus-visible, [aria-pressed='true']) {
-  z-index: 20;
+#axis-labels .axis-label:is(:hover, :focus-visible, [aria-pressed='true'], [aria-expanded='true']) {
   background: #212d51f7;
   border-color: var(--label-tone);
   box-shadow: 0 0 0 2px #8295eb44, 0 4px 17px #03040f75;
 }
+#axis-labels .axis-label:is(:hover, :focus-visible, [aria-expanded='true']) { z-index: 275; }
+#axis-labels .axis-label:focus-visible { outline: 2px solid #d8e6ff; outline-offset: 3px; }
 .axis-label-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 700; }
 .axis-label-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--label-tone); font: 10px/1.2 var(--mono); }
 .axis-label-state::before {
@@ -337,43 +334,6 @@ body {
 }
 .axis-views button:hover { color: #fff; background: #26314e; }
 .axis-views button[aria-pressed='true'] { color: #e2ebff; border-color: #586ba5; background: #303e66; }
-.axis-action {
-  --action-color: #b5c3f1;
-  display: none;
-  position: absolute;
-  z-index: 5;
-  top: 12px;
-  right: 13px;
-  gap: 3px;
-  width: max-content;
-  max-width: min(245px, calc(100% - 164px));
-  padding: 7px 9px 8px;
-  border: 1px solid color-mix(in srgb, var(--action-color) 43%, #202948);
-  border-inline-start-width: 3px;
-  border-inline-start-color: var(--action-color);
-  border-radius: 7px;
-  color: var(--ink);
-  background: #121730ef;
-  box-shadow: 0 4px 16px #07091482;
-  pointer-events: none;
-}
-.graph-viewport[data-axis='ready'] .axis-action { display: grid; }
-.axis-action > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#axis-action-kind {
-  color: var(--action-color);
-  font: 650 9px/1.2 var(--mono);
-  letter-spacing: .06em;
-  text-transform: uppercase;
-}
-#axis-action-title { font-size: 12px; line-height: 1.15; font-weight: 700; }
-#axis-action-detail { color: #b8c3e1; font: 10px/1.25 var(--mono); }
-#axis-action-detail:empty { display: none; }
-.axis-action[data-kind='delegation'] { --action-color: #cab4ff; }
-.axis-action[data-kind='model'] { --action-color: #8bdcff; }
-.axis-action[data-kind='tool'] { --action-color: #ffd898; }
-.axis-action[data-kind='verification'] { --action-color: #93edcc; }
-.axis-action[data-kind='return'] { --action-color: #93edcc; }
-.axis-action[data-kind='error'] { --action-color: #ffa0b7; }
 .axis-key {
   bottom: 12px;
   right: 13px;
@@ -417,7 +377,7 @@ body {
   background: linear-gradient(148deg, #243053, #141e3a);
   box-shadow: 0 8px 24px #03061042;
 }
-#graph-stage .branch-card:is(:hover, [aria-pressed='true']) { background: #2b3d64; border-color: #b2c5ff; box-shadow: 0 0 0 2px #6e82bf65; }
+#graph-stage .branch-card:is(:hover, [data-selected='true']) { background: #2b3d64; border-color: #b2c5ff; box-shadow: 0 0 0 2px #6e82bf65; }
 #graph-stage .branch-card[data-tone='success'] { --branch-accent: var(--teal); --branch-wash: #234143; }
 #graph-stage .branch-card[data-tone='error'] { --branch-accent: var(--danger); --branch-wash: #482b41; }
 
@@ -478,9 +438,6 @@ body {
   .graph-replay { min-height: 30px; margin-inline-end: 0; padding-inline: 7px; }
   .graph .icon-button { min-width: 28px; height: 30px; padding-inline: 5px; }
   .axis-views { top: 9px; left: 9px; }
-  .axis-action { top: 9px; right: 9px; max-width: calc(100% - 160px); padding: 5px 6px; }
-  #axis-action-kind, #axis-action-detail { font-size: 8px; }
-  #axis-action-title { font-size: 10px; }
   .axis-key { bottom: 9px; right: 9px; gap: 3px; font-size: 9px; }
   .axis-key span { padding: 3px 4px; }
   #axis-labels .axis-label { max-width: min(108px, 34%); gap: 2px; padding: 4px 5px; }
@@ -490,7 +447,6 @@ body {
   .graph-footer { gap: 8px; padding-inline: 9px; }
   .graph-footer i { margin-right: 3px; }
   .axis-guide { padding-inline: 9px; }
-  .latest-activity { padding-inline: 9px; }
 }
 @media (pointer: coarse) {
   .axis-guide-pointer { display: none; }

@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/studio-motion.css">
   <link rel="stylesheet" href="/studio-axis.css">
   <link rel="stylesheet" href="/studio-file-previews.css">
+  <link rel="stylesheet" href="/studio-agent-inspector.css">
   <script src="/studio.js" type="module"></script>
   <script src="/composer.js" type="module"></script>
 </head>
@@ -69,12 +70,6 @@
             <button class="icon-button" id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
           </div>
         </div>
-        <button class="latest-activity" id="latest-activity" type="button" disabled>
-          <span id="latest-icon" class="event-icon" aria-hidden="true">·</span>
-          <span id="latest-action">Waiting for the first event</span>
-          <span id="graph-beat" class="graph-beat" hidden></span>
-          <time id="latest-time"></time>
-        </button>
         <div class="graph-viewport" id="graph-viewport">
           <div id="axis-space"></div>
           <div id="axis-labels" aria-label="Agents in the spatial view"></div>
@@ -82,11 +77,6 @@
             <button id="axis-view-iso" type="button" aria-label="Three-quarter view" aria-pressed="true">3D</button>
             <button id="axis-view-top" type="button" aria-label="Top view" aria-pressed="false">Top</button>
             <button id="axis-view-front" type="button" aria-label="Front view" aria-pressed="false">Front</button>
-          </div>
-          <div id="axis-action" class="axis-action" role="group" aria-label="Current action" hidden>
-            <span id="axis-action-kind"></span>
-            <strong id="axis-action-title"></strong>
-            <span id="axis-action-detail"></span>
           </div>
           <div class="axis-key" aria-label="Coordinates">
             <span data-axis="x"><b>X</b> Width</span>
@@ -112,13 +102,23 @@
           <span id="zoom-percent" class="zoom-percent"></span>
         </div>
         <p id="axis-guide" class="axis-guide">
-          <span class="axis-guide-pointer">Drag to orbit · Scroll to zoom</span>
-          <span class="axis-guide-touch">Drag to orbit · Pinch to zoom</span>
+          <span class="axis-guide-pointer">Drag to orbit · Scroll to zoom · Select an agent to inspect</span>
+          <span class="axis-guide-touch">Drag to orbit · Pinch to zoom · Tap an agent to inspect</span>
           <span class="sr-only">Focus the 3D view to orbit with the arrow keys, zoom with plus or minus, or use Home to fit every agent.</span>
         </p>
       </section>
 
       <div class="studio-sidebar">
+        <aside class="panel agent-inspector" id="agent-inspector" aria-labelledby="agent-detail-heading" hidden>
+          <header class="agent-detail-header">
+            <div class="agent-detail-title"><span id="agent-detail-icon" class="agent-detail-icon" aria-hidden="true"></span><div>
+              <h2 id="agent-detail-heading" tabindex="-1">Agent actions</h2>
+              <p id="agent-detail-name"></p>
+            </div></div>
+            <button class="agent-detail-close" id="agent-detail-close" type="button" aria-label="Close agent details"></button>
+          </header>
+          <div class="agent-detail-body" id="agent-detail-body"></div>
+        </aside>
         <form class="composer" id="composer" aria-label="Start a run">
           <div class="composer-draft">
             <label for="composer-goal">What would you like to work on?</label>
@@ -143,18 +143,17 @@
           </div>
         </form>
 
-        <aside class="panel inspector" aria-labelledby="inspector-heading">
+        <aside class="panel inspector run-inspector" aria-labelledby="inspector-heading">
           <div class="panel-heading">
             <div><h2 id="inspector-heading">Inspector</h2><span class="panel-context" id="inspector-context"></span></div>
           </div>
           <div class="tabs" role="tablist" aria-label="Inspector view">
-            <button id="tab-agent" role="tab" aria-selected="true" aria-controls="inspector-content" type="button" data-tab="agent">Agent</button>
-            <button id="tab-event" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="event">Event</button>
+            <button id="tab-event" role="tab" aria-selected="true" aria-controls="inspector-content" type="button" data-tab="event">Event</button>
             <button id="tab-sources" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="sources">Sources</button>
             <button id="tab-output" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="output">Output</button>
           </div>
-          <div id="inspector-content" class="inspector-content" role="tabpanel" aria-labelledby="tab-agent" tabindex="0">
-            <p class="empty-text">Select an agent or an event to see its details.</p>
+          <div id="inspector-content" class="inspector-content" role="tabpanel" aria-labelledby="tab-event" tabindex="0">
+            <p class="empty-text">Open the run journal and select an event to see what happened.</p>
           </div>
         </aside>
       </div>
@@ -174,13 +173,22 @@
           <input id="cursor" type="range" min="0" max="0" value="0" disabled>
           <output id="cursor-value" for="cursor">—</output>
         </div>
-        <div id="activity-feed" class="activity-feed" tabindex="0" aria-label="Activity events">
-          <p id="activity-empty" class="empty-text">Waiting for the first event.</p>
-          <ol id="event-list" aria-label="Event timeline"></ol>
-        </div>
+        <details class="activity-journal" id="activity-journal">
+          <summary>Run journal</summary>
+          <div id="activity-feed" class="activity-feed" tabindex="0" aria-label="Activity events">
+            <p id="activity-empty" class="empty-text">Waiting for the first event.</p>
+            <ol id="event-list" aria-label="Event timeline"></ol>
+          </div>
+        </details>
       </section>
     </div>
     <footer class="studio-footer"><span id="run-id"></span><a href="/review">Open completed run review <span aria-hidden="true">↗</span></a></footer>
   </main>
+  <div class="agent-menu" id="agent-menu" role="menu" aria-label="Agent menu" hidden>
+    <div class="agent-menu-heading" role="presentation" aria-hidden="true"><span class="agent-menu-dot"></span><span id="agent-menu-title"></span></div>
+    <button type="button" role="menuitem" tabindex="-1" data-agent-command="actions">View actions</button>
+    <button type="button" role="menuitem" tabindex="-1" data-agent-command="context">Agent context</button>
+    <button type="button" role="menuitem" tabindex="-1" data-agent-command="focus">Focus in space</button>
+  </div>
 </body>
 </html>

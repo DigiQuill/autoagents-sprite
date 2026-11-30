@@ -1,4 +1,5 @@
 import { renderStudioFiles } from '/studio-files.js';
+import { createAgentInspector } from '/studio-agent-inspector.js';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map((node) => [node.id, node]));
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -16,11 +17,22 @@ const graph = {
 };
 const state = {
   run: null, current: false, events: [], pending: new Map(), preSnapshot: new Map(),
-  cursor: null, node: null, event: null, tab: 'agent', connection: 'connecting',
+  cursor: null, node: null, event: null, tab: 'event', connection: 'connecting',
   inspectorSignature: '', inspectorIdentity: '', playing: false, playTimeout: 0,
   rows: new Map(), signals: [], paintFrame: 0, visibleNodes: new Map(),
 };
 let axisSpace;
+const agentInspector = createAgentInspector({
+  ui, reducedMotion, describe, eventOffset, words, tone, positionText,
+  anchorFor: (id) => axisSpace ? axisSpace.anchorFor(id) : graph.nodes.get(id)?.button,
+  focusAgent(id) {
+    if (axisSpace) axisSpace.focusAgent(id);
+    else graph.nodes.get(id)?.button.scrollIntoView({ block: 'nearest', inline: 'nearest',
+      behavior: reducedMotion.matches ? 'instant' : 'smooth' });
+  },
+  positionFor: (id) => axisSpace?.positionFor(id),
+  onChange: queuePaint,
+});
 let motionAnimate;
 let motionSpring;
 let streamSnapshotCount = 0;
@@ -187,6 +199,7 @@ function applySnapshot(snapshot) {
     stopReplay();
     clearPackets();
     state.cursor = state.node = state.event = null;
+    state.tab = 'event';
     state.pending.clear();
     state.signals.length = 0;
     graph.fit = true;
@@ -412,11 +425,6 @@ function revealGraph(nodes, animate) {
   }
 }
 
-function selectAgent(id) {
-  state.node = id;
-  switchTab('agent');
-}
-
 function neighboringAgent(nodes, key, id) {
   const node = nodes.get(id);
   if (!node) return;
@@ -434,7 +442,6 @@ function onAgentKey(event, id) {
   const next = graph.nodes.get(neighboringAgent(state.visibleNodes, event.key, id)?.id);
   if (!next) return;
   event.preventDefault();
-  selectAgent(next.node.id);
   next.button.focus({ preventScroll: true });
   next.button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -471,8 +478,11 @@ function syncGraph(nodes, phases, moving) {
       const copy = element('span', 'agent-copy');
       copy.append(name, status);
       button.type = 'button';
+      button.dataset.agentId = node.id;
+      button.setAttribute('aria-haspopup', 'menu');
+      button.setAttribute('aria-controls', 'agent-menu');
       button.append(mark, copy, effect, wave, meter);
-      button.addEventListener('click', () => selectAgent(node.id));
+      button.addEventListener('click', () => agentInspector.openMenu(node.id, button));
       button.addEventListener('keydown', (event) => onAgentKey(event, node.id));
       ui['graph-nodes'].append(button);
       view = { button, name, status, node, fresh: true };
@@ -481,12 +491,12 @@ function syncGraph(nodes, phases, moving) {
     view.node = node;
     setText(view.name, node.title || 'Agent');
     const phase = phaseOf(node, phases.get(node.id), nodes);
-    setText(view.status, phase.label);
-    view.status.title = phase.label;
+    setText(view.status, words(node.status));
     view.button.dataset.tone = tone(node.status);
     view.button.dataset.phase = phase.kind;
     view.button.dataset.root = String(!node.parentId);
-    view.button.setAttribute('aria-pressed', String(state.node === node.id));
+    view.button.setAttribute('aria-expanded', String(agentInspector.menuAgentId === node.id));
+    view.button.dataset.selected = String((agentInspector.selectedId ?? state.node) === node.id);
     if (nodes.has(node.parentId)) {
       const { group } = edgeView(node.id);
       group.dataset.tone = tone(node.status);
@@ -582,32 +592,6 @@ function syncActivity(visible, nodes, following) {
   if (pinned && following) feed.scrollTop = feed.scrollHeight;
 }
 
-function showLatest(visible, nodes) {
-  const last = visible.at(-1);
-  ui['latest-activity'].disabled = !last;
-  ui['latest-activity'].dataset.key = last?.key ?? '';
-  if (!last) {
-    setText(ui['latest-icon'], '·');
-    setText(ui['latest-action'], 'Waiting for the first event');
-    setText(ui['latest-time'], '');
-    return;
-  }
-  const { event } = last;
-  const description = describe(event);
-  const agent = nodes.get(event.nodeId);
-  const parent = nodes.get(agent?.parentId);
-  const position = axisSpace?.positionFor?.(agent?.id);
-  ui['latest-activity'].dataset.kind = description.kind;
-  setText(ui['latest-icon'], description.icon);
-  const text = parent && event.type === 'node.created'
-    ? [parent.title + ' → ' + agent.title, position?.axis]
-    : parent && event.type === 'node.updated' && tone(event.data?.node?.status) === 'success'
-      ? [agent.title + ' → ' + parent.title, 'Result returned']
-      : [agent?.title, description.label];
-  setText(ui['latest-action'], text.filter(Boolean).join(' · '));
-  setText(ui['latest-time'], eventOffset(event));
-}
-
 function field(container, label, value, kind = 'p') {
   if (value === undefined || value === null || value === '') return;
   container.append(element('h4', '', label), element(kind, '', pretty(value)));
@@ -655,8 +639,7 @@ function switchTab(name) {
   queuePaint();
 }
 
-function renderInspector(nodes, visible, followsLatest, phases) {
-  const node = nodes.get(state.node);
+function renderInspector(nodes, visible, followsLatest) {
   const selected = visible.find(({ key }) => key === state.event)?.event;
   const panel = ui['inspector-content'];
   for (const button of document.querySelectorAll('[data-tab]')) {
@@ -665,16 +648,13 @@ function renderInspector(nodes, visible, followsLatest, phases) {
     button.tabIndex = active ? 0 : -1;
   }
   panel.setAttribute('aria-labelledby', 'tab-' + state.tab);
-  setText(ui['inspector-context'], node?.title || '');
+  setText(ui['inspector-context'], state.tab === 'event' ? nodes.get(selected?.nodeId)?.title ?? '' : '');
   const sources = state.tab === 'sources' ? sourcesOf(visible) : [];
   const attachments = state.tab === 'sources' ? state.run?.attachments ?? [] : [];
   const artifact = followsLatest || visible.length === state.events.length ? state.run?.artifacts ?? [] : [];
   const final = followsLatest || visible.length === state.events.length ? state.run?.result : null;
-  const children = state.tab === 'agent' && node ? [...nodes.values()].filter((item) => item.parentId === node.id) : [];
-  const agentEvents = state.tab === 'agent' && node ? visible.filter(({ event }) => event.nodeId === node.id) : [];
-  const position = axisSpace?.positionFor?.(node?.id);
-  const value = { agent: [node, children, agentEvents.slice(-4), position], event: selected, sources: [attachments, sources], output: [final, artifact] }[state.tab];
-  const identity = JSON.stringify([state.tab, state.tab === 'agent' ? node?.id : state.tab === 'event' ? state.event : state.run?.id]);
+  const value = { event: selected, sources: [attachments, sources], output: [final, artifact] }[state.tab];
+  const identity = JSON.stringify([state.tab, state.tab === 'event' ? state.event : state.run?.id]);
   const signature = JSON.stringify([identity, value]);
   if (signature === state.inspectorSignature) return;
   const scroll = state.inspectorIdentity === identity ? panel.scrollTop : 0;
@@ -683,40 +663,7 @@ function renderInspector(nodes, visible, followsLatest, phases) {
   const body = document.createDocumentFragment();
   const noContent = (message) => body.append(element('p', 'empty-text', message));
 
-  if (state.tab === 'agent') {
-    if (node) {
-      const phase = phaseOf(node, phases.get(node.id), nodes);
-      const badge = element('span', 'state', phase.label);
-      badge.dataset.tone = tone(node.status);
-      body.append(element('h3', '', node.title || 'Agent'), badge);
-      const parent = nodes.get(node.parentId);
-      field(body, 'Parent', parent?.title);
-      field(body, 'Position', positionText(position));
-      if (parent) field(body, 'Deployment axis', position?.axis);
-      field(body, 'Assignment', node.assignment);
-      field(body, 'Error', node.error);
-      if (node.result) showResult(body, node.result);
-      if (children.length) {
-        body.append(element('h4', '', 'Delegated to'));
-        for (const child of children) {
-          const button = element('button', 'inspector-link', child.title);
-          button.type = 'button';
-          button.addEventListener('click', () => selectAgent(child.id));
-          body.append(button);
-        }
-      }
-      if (agentEvents.length) {
-        body.append(element('h4', '', 'Recent activity'));
-        for (const { key, event } of agentEvents.slice(-4).reverse()) {
-          const button = element('button', 'inspector-link', describe(event).label);
-          button.type = 'button';
-          button.append(element('span', 'detail-time', eventOffset(event)));
-          button.addEventListener('click', () => selectEvent(key));
-          body.append(button);
-        }
-      }
-    } else noContent('Select an agent to inspect its assignment and output.');
-  } else if (state.tab === 'event') {
+  if (state.tab === 'event') {
     if (selected) {
       const source = nodes.get(selected.nodeId);
       const { node: _node, ...eventDetails } = selected.data ?? {};
@@ -745,7 +692,7 @@ function renderInspector(nodes, visible, followsLatest, phases) {
         if (!child) continue;
         const button = element('button', 'inspector-link', 'Open ' + child.title);
         button.type = 'button';
-        button.addEventListener('click', () => selectAgent(child.id));
+        button.addEventListener('click', () => agentInspector.showDetails(child.id, 'context'));
         body.append(button);
       }
       const receipt = eventDetails.output;
@@ -762,7 +709,7 @@ function renderInspector(nodes, visible, followsLatest, phases) {
         details.append(element('summary', '', 'Raw event'), element('pre', '', pretty(eventDetails)));
         body.append(details);
       }
-    } else noContent('Select an event in Activity to see what happened.');
+    } else noContent('Open the run journal and select an event to see what happened.');
   } else if (state.tab === 'sources') {
     if (attachments.length) {
       body.append(element('h3', '', 'Attachments'));
@@ -927,72 +874,6 @@ function animateEvent({ key, event }, delay = 0) {
   }
 }
 
-function updateGraphBeat(visible, nodes) {
-  const beat = ui['graph-beat'];
-  if (!beat) return;
-  const action = ui['axis-action'];
-  if (action) action.hidden = true;
-  const event = visible.findLast(({ event }) => !briefActivity(event))?.event;
-  if (!event || (event.type === 'run.finished' && !state.playing)) {
-    beat.hidden = true;
-    return;
-  }
-  const description = describe(event);
-  const node = nodes.get(event.nodeId);
-  const parent = nodes.get(node?.parentId);
-  const labels = {
-    'run.started': 'Starting',
-    'run.finished': 'Complete',
-    'model.started': 'Thinking',
-    'model.finished': 'Model response',
-    'node.delegated': 'Handoff',
-    'node.created': parent ? 'Agent deployed' : 'Lead agent',
-    'node.updated': parent ? 'Work returned' : 'Lead finished',
-    'tool.running': description.kind === 'verification' ? 'Checking' : 'Tool active',
-    'tool.finished': event.data?.output?.passed ? 'Verified' : 'Tool result',
-  };
-  const label = description.kind === 'error' ? 'Action failed' : labels[event.type];
-  beat.hidden = !label;
-  if (!label) return;
-  const detail = [node?.title, description.label].filter(Boolean).join(' · ');
-  if (event.type === 'node.created' && parent) beat.title = parent.title + ' → ' + node.title;
-  else if (event.type === 'node.updated' && parent && tone(event.data?.node?.status) === 'success') {
-    beat.title = node.title + ' returned work to ' + parent.title;
-  } else {
-    beat.title = detail;
-  }
-  beat.dataset.kind = description.kind;
-  setText(beat, label);
-  if (!action || !axisSpace || !(state.playing || state.cursor !== null || tone(state.run?.status) === 'running')) return;
-  const data = event.data ?? {};
-  const position = axisSpace.positionFor?.(node?.id);
-  const duration = Number.isFinite(data.durationMs)
-    ? (data.durationMs < 1000 ? data.durationMs + ' ms' : (data.durationMs / 1000).toFixed(1) + ' s')
-    : null;
-  const deploying = event.type === 'node.created' && parent;
-  const returning = event.type === 'node.updated' && parent && tone(data.node?.status) === 'success';
-  const title = deploying ? parent.title + ' → ' + node.title
-    : returning ? node.title + ' → ' + parent.title
-    : description.label;
-  const context = deploying ? [position?.axis, positionText(position)]
-    : returning ? [position?.axis, eventOffset(event)]
-    : [node?.title, data.output?.connector, duration];
-  action.dataset.kind = deploying ? 'delegation' : returning ? 'return' : description.kind;
-  setText(ui['axis-action-kind'], label);
-  setText(ui['axis-action-title'], title);
-  setText(ui['axis-action-detail'], [...new Set(context.filter(Boolean))].join(' · '));
-  action.hidden = false;
-  const actionKey = state.run?.id + ':' + eventKey(event);
-  if (action.dataset.event !== actionKey) {
-    action.dataset.event = actionKey;
-    if (!reducedMotion.matches) {
-      action.getAnimations().forEach((animation) => animation.cancel());
-      action.animate([{ opacity: .55, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'translateY(0)' }],
-        { duration: 210, easing: 'ease-out' });
-    }
-  }
-}
-
 function updateClock() {
   const event = state.events[cursorIndex()]?.event;
   const start = parseDate(state.run?.startedAt);
@@ -1010,7 +891,7 @@ function paint() {
   const nodes = nodesAt(visible, following);
   state.visibleNodes = nodes;
   const phases = new Map(visible.map(({ event }) => [event.nodeId, event]));
-  if (!nodes.has(state.node)) state.node = nodes.values().next().value?.id ?? null;
+  if (!nodes.has(state.node)) state.node = null;
   if (!visible.some(({ key }) => key === state.event)) state.event = null;
   const agentCount = nodes.size + (nodes.size === 1 ? ' agent' : ' agents');
   const status = state.run?.status || 'waiting';
@@ -1061,6 +942,8 @@ function paint() {
   ui.follow.setAttribute('aria-pressed', String(following));
   for (const control of ['zoom-out', 'fit', 'zoom-in']) ui[control].disabled = !nodes.size;
   updateClock();
+  agentInspector.sync({ id: state.run?.id, nodes, visible, artifacts: state.run?.artifacts ?? [],
+    attachments: state.run?.attachments ?? [] });
   const moving = state.playing || (following && state.current && tone(status) === 'running');
   if (axisSpace) {
     ui['graph-empty'].hidden = nodes.size > 0;
@@ -1071,7 +954,8 @@ function paint() {
     ]));
     try {
       axisSpace.sync([...nodes.values()], spatialPhases, {
-        selectedId: state.node, animate: !reducedMotion.matches && (moving || state.signals.length > 0),
+        selectedId: agentInspector.selectedId ?? state.node, menuAgentId: agentInspector.menuAgentId,
+        animate: !reducedMotion.matches && (moving || state.signals.length > 0),
         runId: state.run?.id,
       });
     } catch (error) {
@@ -1081,10 +965,8 @@ function paint() {
   } else {
     syncGraph(nodes, phases, moving);
   }
-  updateGraphBeat(visible, nodes);
-  showLatest(visible, nodes);
-  syncActivity(visible, nodes, following);
-  renderInspector(nodes, visible, following, phases);
+  if (ui['activity-journal'].open) syncActivity(visible, nodes, following);
+  renderInspector(nodes, visible, following);
   state.signals.splice(0).forEach((entry, index) => animateEvent(entry, Math.min(index * 27, 1350)));
 }
 
@@ -1168,7 +1050,7 @@ ui.cursor.addEventListener('input', (event) => {
   clearPackets();
   seek(Number(event.target.value), false);
 });
-ui['latest-activity'].addEventListener('click', () => selectEvent(ui['latest-activity'].dataset.key));
+ui['activity-journal'].addEventListener('toggle', queuePaint);
 ui['step-back'].addEventListener('click', () => { stopReplay(); clearPackets(); seek(cursorIndex() - 1, false); });
 ui['step-next'].addEventListener('click', () => { stopReplay(); seek(cursorIndex() + 1); });
 ui.play.addEventListener('click', () => toggleReplay());
@@ -1190,7 +1072,7 @@ for (const button of document.querySelectorAll('[data-tab]')) {
   button.addEventListener('keydown', (event) => {
     const tabs = [...document.querySelectorAll('[data-tab]')];
     const current = tabs.indexOf(button);
-    const target = { ArrowLeft: (current + 3) % 4, ArrowRight: (current + 1) % 4, Home: 0, End: 3 }[event.key];
+    const target = { ArrowLeft: (current + tabs.length - 1) % tabs.length, ArrowRight: (current + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
     if (target === undefined) return;
     event.preventDefault();
     switchTab(tabs[target].dataset.tab);
@@ -1245,7 +1127,6 @@ ui['axis-labels']?.addEventListener('keydown', (event) => {
   const next = neighboringAgent(state.visibleNodes, event.key, id);
   if (!next) return;
   event.preventDefault();
-  selectAgent(next.id);
   ui['axis-labels'].querySelector('[data-agent-id="' + CSS.escape(next.id) + '"]')?.focus({ preventScroll: true });
 });
 ui['axis-space']?.addEventListener('axis-space-lost', () => {
@@ -1254,7 +1135,8 @@ ui['axis-space']?.addEventListener('axis-space-lost', () => {
 if (ui['axis-space'] && ui['axis-labels']) {
   import('/axis-space.js').then(({ createAxisSpace }) => {
     axisSpace = createAxisSpace({
-      mount: ui['axis-space'], labels: ui['axis-labels'], reducedMotion, onSelect: selectAgent,
+      mount: ui['axis-space'], labels: ui['axis-labels'], reducedMotion, onSelect: agentInspector.openMenu,
+      onEmptySelect: () => agentInspector.closeMenu(true),
       onZoom: (value) => setText(ui['zoom-percent'], Math.round(value) + '%'),
       onOrbit: () => showAxisView(null),
     });

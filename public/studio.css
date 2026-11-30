@@ -189,23 +189,6 @@ a:hover { color: var(--accent-strong); }
 .icon-button:not(:disabled):hover, .live-button:not(:disabled):hover { border-color: #a6b4da; color: var(--ink); background: #fff; }
 .play-button { color: var(--accent-strong); }
 .live-button[aria-pressed=true] { color: var(--accent-strong); border-color: #bdc9ee; background: var(--accent-wash); }
-.latest-activity {
-  width: 100%; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px;
-  color: var(--ink); background: #f1f5fcd9; padding: 7px 17px; border: 0; border-bottom: 1px solid var(--line-subtle);
-  text-align: left; font-size: 12px;
-}
-.latest-activity:has(.graph-beat:not([hidden])) { grid-template-columns: 20px minmax(0, 1fr) auto auto; }
-.graph-beat {
-  max-width: 18ch; padding: 3px 7px; border: 1px solid #c3cced; border-radius: 999px;
-  overflow: hidden; text-overflow: ellipsis; color: var(--accent-strong); background: #e8edfc;
-  font: 600 10px/1.2 var(--sans); white-space: nowrap;
-}
-.latest-activity:disabled { opacity: .7; }
-.latest-activity:not(:disabled):hover { background: var(--accent-wash); }
-.latest-activity:focus-visible { outline-offset: -2px; }
-#latest-action { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#latest-time { color: var(--muted); font: 10px var(--mono); }
-
 .graph-viewport {
   height: clamp(330px, 42vw, 470px); position: relative; overflow: auto;
   background:
@@ -361,8 +344,7 @@ a:hover { color: var(--accent-strong); }
   .panel-heading { padding-inline: 12px; }
   .graph .panel-heading .panel-context { display: none; }
   .graph-replay { padding-inline: 9px; margin-inline-end: 1px; gap: 5px; }
-  .graph-beat { max-width: 12ch; }
-  .latest-activity, .graph-footer { padding-inline: 12px; }
+  .graph-footer { padding-inline: 12px; }
   .timeline { padding-inline: 12px; }
   .event-button { grid-template-columns: 18px 44px minmax(0, 1fr) minmax(55px, .64fr); gap: 5px; padding-inline: 9px; }
   #timeline-context { display: none; }
