@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/studio-motion.css">
   <link rel="stylesheet" href="/studio-axis.css">
+  <link rel="stylesheet" href="/studio-file-previews.css">
   <script src="/studio.js" type="module"></script>
   <script src="/composer.js" type="module"></script>
 </head>
@@ -121,14 +122,20 @@
         <form class="composer" id="composer" aria-label="Start a run">
           <div class="composer-draft">
             <label for="composer-goal">What would you like to work on?</label>
-            <textarea id="composer-goal" name="goal" placeholder="Describe the task and what you want back…" maxlength="8000" rows="3" required></textarea>
+            <textarea id="composer-goal" name="goal" placeholder="Describe the task and what you want back…" maxlength="8000" rows="3"></textarea>
           </div>
+          <ul class="composer-attachments" id="composer-attachments" aria-label="Attached files" hidden></ul>
           <div class="composer-examples" aria-label="Example prompts">
             <button type="button" data-draft="Read the Fly Sprites JavaScript SDK documentation. Delegate research on setup and checkpointing, then write a quick-start guide with source links.">Research an SDK</button>
             <button type="button" data-draft="Plan a small-team workshop on documenting software decisions. Delegate the agenda and exercises, then combine them into a practical workshop plan.">Plan a workshop</button>
             <button type="button" data-draft="Compare three approaches for keeping a small open-source project's documentation current. Return a concise recommendation and checklist.">Compare approaches</button>
           </div>
           <div class="composer-actions">
+            <input id="composer-files" type="file" accept=".pdf,.docx,.xlsx,.pptx,.csv,.tsv,.txt,.md,.markdown,.json,image/png,image/jpeg,image/webp" multiple hidden>
+            <button class="composer-attach" id="composer-attach" type="button" aria-label="Attach files or photos" aria-describedby="composer-file-limit" title="Attach files or photos" disabled>
+              <span aria-hidden="true">+</span>
+            </button>
+            <span class="sr-only" id="composer-file-limit">Attach up to four files, 5 MB each. Drop files onto the composer to add them.</span>
             <button class="composer-submit" id="composer-submit" type="submit" disabled>Start run <span aria-hidden="true">↗</span></button>
           </div>
           <div class="composer-feedback">

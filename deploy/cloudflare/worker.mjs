@@ -1,6 +1,6 @@
 export const DOMAIN = 'axisagent.cc';
 const ORIGIN = 'https://mcp-autoagents-hacksgiving-b4yjd.sprites.app';
-const siteApis = new Set(['/api/studio', '/api/studio/events', '/api/studio/compose', '/api/review']);
+const siteApis = new Set(['/api/studio', '/api/studio/events', '/api/studio/compose', '/api/studio/files', '/api/review']);
 const postTypes = new Map([
   ['/unlock', 'application/x-www-form-urlencoded'],
   ['/api/studio/compose', 'application/json'],

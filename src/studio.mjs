@@ -42,7 +42,7 @@ function sourceUrl(value, repository) {
   return undefined;
 }
 
-function receipt(value, repository) {
+function receipt(value, repository, privateRun) {
   if (!value || typeof value !== 'object') return undefined;
   const digest = (s, length) => typeof s === 'string' && new RegExp('^[0-9a-f]{' + length + '}$').test(s) ? s : undefined;
   const name = typeof value.name === 'string' && /^[\w.-]{1,80}$/.test(value.name) ? value.name : undefined;
@@ -54,9 +54,15 @@ function receipt(value, repository) {
     sha: digest(value.sha, 40),
     sourceSha: digest(value.sourceSha, 40),
     sha256: digest(value.sha256, 64),
-    name,
+    name: privateRun && typeof value.name === 'string' ? value.name.slice(0, 120) : name,
     bytes: integer(value.bytes),
     passed: typeof value.passed === 'boolean' ? value.passed : undefined,
+    ...(privateRun && {
+      fileId: typeof value.id === 'string' && /^file-\d+$/.test(value.id) ? value.id : undefined,
+      section: integer(value.section),
+      sections: integer(value.sections),
+      sectionLabel: typeof value.sectionLabel === 'string' ? value.sectionLabel.slice(0, 120) : undefined,
+    }),
   };
 }
 
@@ -78,7 +84,7 @@ export function studioEvent(event, sequence, repository, privateRun = false) {
       callId: id(data.callId),
       name,
       actor: data.actor === 'runtime' ? 'runtime' : undefined,
-      output: receipt(data.output, repository),
+      output: receipt(data.output, repository, privateRun),
     },
   };
 }
@@ -96,7 +102,7 @@ export function studioRun(run, repository, privateRun = false) {
     events: run.events.map((event, index) => studioEvent(event, index + 1, repository, privateRun)),
     result: privateRun ? run.result : run.status === 'completed'
       ? { summary: 'The run completed. Evidence and tool outcomes are in the activity log.' } : null,
-    ...(privateRun && { error: run.error }),
+    ...(privateRun && { error: run.error, attachments: run.attachments ?? [] }),
     artifacts: privateRun ? (run.artifacts ?? []) : [],
   };
 }

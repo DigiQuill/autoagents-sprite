@@ -9,6 +9,9 @@ import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import worker from '../deploy/cloudflare/worker.mjs';
+import { renderOutput } from '../src/document-output.mjs';
+import { prepareAttachments } from '../src/attachments.mjs';
+import sharp from 'sharp';
 
 const password = 'test-axis-demo+password!';
 const serverFile = fileURLToPath(new URL('../src/server.mjs', import.meta.url));
@@ -25,11 +28,11 @@ async function unusedPort() {
   return port;
 }
 
-async function startServer(t) {
+async function startServer(t, model = mockOllama) {
   const port = await unusedPort();
   const origin = 'http://127.0.0.1:' + port;
   const dataDir = await mkdtemp(join(tmpdir(), 'axis-site-access-'));
-  const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(mockOllama), serverFile], {
+  const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(model), serverFile], {
     env: {
       AXIS_SITE_PASSWORD: password,
       BIND_ADDRESS: '127.0.0.1',
@@ -162,6 +165,86 @@ test('site wall protects pages and run APIs and a valid login opens the composer
   assert.equal((await request(runUrl, { headers: { Cookie: secondCookie } })).status, 404);
 });
 
+test('private Studio uploads reach the model and return downloadable verified document formats', { timeout: 20_000 }, async t => {
+  const request = await startServer(t, `
+    const tool = (name, input) => ({ action: 'tool', name, input });
+    let turn = 0;
+    globalThis.fetch = async (url, options) => {
+      if (url !== 'http://127.0.0.1:11434/api/chat') throw new Error('Unexpected network request');
+      const messages = JSON.parse(options.body).messages;
+      const history = JSON.stringify(messages);
+      if (turn > 0 && !history.includes('Inventory marker 17')) throw new Error('PDF text did not reach the model');
+      if (turn > 1 && !messages.some(message => message.images?.[0]?.startsWith('/9j/'))) {
+        throw new Error('Photo did not reach the model with the Ollama images protocol');
+      }
+      const decisions = [
+        tool('read_attachment', {id:'file-1',section:1}),
+        tool('read_attachment', {id:'file-2',section:1}),
+        tool('save_artifact', {name:'report.pdf',content:'# Results\\nInventory marker 17'}),
+        tool('verify_artifact', {name:'report.pdf',requiredText:['Inventory marker 17']}),
+        tool('save_artifact', {name:'report.docx',content:'# Results\\nInventory marker 17'}),
+        tool('save_artifact', {name:'report.xlsx',content:'Item,Count\\nInventory,17'}),
+        {action:'finish',summary:'Documents complete.'},
+      ];
+      return Response.json({ message: {content:JSON.stringify(decisions[turn++])} });
+    };
+  `);
+  const first = await login(request, password);
+  const second = await login(request, password);
+  const cookie = first.headers.get('set-cookie').split(';')[0];
+  const otherCookie = second.headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie };
+  const inputPdf = (await renderOutput('source.pdf', '# Materials\nInventory marker 17')).bytes;
+  const inputPhoto = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#e04a36' } }).png().toBuffer();
+  const attachments = [
+    { name: 'Source materials.pdf', content: inputPdf.toString('base64') },
+    { name: 'Sample photo.png', content: inputPhoto.toString('base64') },
+  ];
+  assert.equal((await compose(request, { attachments })).status, 401);
+  assert.equal((await compose(request, { attachments: [{ name: 'bad.pdf', content: 'YmFk' }] }, cookie)).status, 400);
+  const start = await compose(request, {
+    goal: 'Read the attached files. Save a report as report.pdf. Verify the file contains the inventory marker and then provide the other requested formats.',
+    attachments,
+  }, cookie);
+  assert.equal(start.status, 202);
+  const { id } = await start.json();
+  let run;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    ({ current: run } = await (await request('/api/studio?run=' + id, { headers })).json());
+    if (run.status !== 'running') break;
+    await setTimeout(50);
+  }
+  assert.equal(run.status, 'completed', run.error);
+  assert.deepEqual(run.attachments.map(item => item.name), attachments.map(item => item.name));
+  assert.deepEqual(run.artifacts.map(item => item.name).sort(), ['report.docx', 'report.pdf', 'report.xlsx']);
+  assert.ok(run.events.some(event => event.type === 'tool.finished' && event.data?.output?.passed));
+  const attachmentEvents = run.events.filter(event => event.type === 'tool.finished' && event.data?.name === 'read_attachment');
+  assert.equal(attachmentEvents.length, 2);
+  assert.ok(attachmentEvents.every(event => event.data?.output?.fileId && !event.data.output.text && !event.data.output.images));
+
+  for (const [index, item] of run.attachments.entries()) {
+    const data = await request(item.downloadUrl, { headers });
+    assert.equal(data.status, 200);
+    assert.deepEqual(Buffer.from(await data.arrayBuffer()), [inputPdf, inputPhoto][index]);
+    assert.equal((await request(item.url, { headers: { Cookie: otherCookie } })).status, 404);
+  }
+  for (const item of run.artifacts) {
+    const downloaded = await request(item.downloadUrl, { headers });
+    assert.equal(downloaded.status, 200);
+    assert.match(downloaded.headers.get('content-disposition'), /^attachment/);
+    const data = Buffer.from(await downloaded.arrayBuffer());
+    assert.equal(data.length, item.bytes);
+    const [read] = await prepareAttachments([{ name: item.name, content: data.toString('base64') }]);
+    assert.match(read.sections.flatMap(section => section.text).join(' '), /Inventory[\s\S]*17/);
+    assert.equal((await request(item.url, { headers: { Cookie: otherCookie } })).status, 404);
+  }
+  const pdf = run.artifacts.find(item => item.name === 'report.pdf');
+  const range = await request(pdf.url, { headers: { ...headers, Range: 'bytes=0-4' } });
+  assert.equal(range.status, 206);
+  assert.equal(await range.text(), '%PDF-');
+  assert.equal((await request(pdf.url)).status, 401);
+});
+
 test('edge forwards the unlock form and only the site session cookie', async t => {
   const endpoint = 'https://axisagent.cc';
   const cookie = '__Host-axis-session=test-session';
@@ -184,7 +267,7 @@ test('edge forwards the unlock form and only the site session cookie', async t =
   assert.equal(forwarded[0].request.headers.get('origin'), endpoint);
 
   const options = { headers: { Cookie: 'unrelated=value; ' + cookie, 'Last-Event-ID': 'run:1' } };
-  for (const path of ['/review', '/api/studio/events']) {
+  for (const path of ['/review', '/api/studio/events', '/api/studio/files?run=sample&kind=artifact&name=report.pdf']) {
     await worker.fetch(new Request(endpoint + path, options));
     assert.equal(forwarded.at(-1).request.headers.get('cookie'), cookie);
     assert.equal(forwarded.at(-1).request.cache, 'no-store');

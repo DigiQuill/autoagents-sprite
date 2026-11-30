@@ -118,6 +118,60 @@ body {
 .composer-submit span { color: #243988; font-size: 15px; }
 .composer-submit:not(:disabled):hover { color: #0d1632; border-color: #e3e8ff; background: #dce3ff; }
 .composer-feedback:has(:not([hidden])) { margin: 0 0 2px; }
+.composer-actions { align-items: center; flex-wrap: nowrap; gap: 9px; }
+.composer-attach {
+  display: inline-grid;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid #697ac0;
+  border-radius: 50%;
+  padding: 0 0 2px;
+  color: #e3eaff;
+  background: radial-gradient(circle at 30% 20%, #343f72, #20284b 75%);
+  box-shadow: inset 0 1px #c2ccff28;
+  font: 400 24px/1 var(--sans);
+}
+.composer-attach:not(:disabled):hover { border-color: #b1c0ff; background: #394b83; }
+.composer[data-file-drop] { border-color: #9eafff; outline: 2px dashed #a0b0ff; outline-offset: -5px; }
+.composer-attachments { display: grid; min-width: 0; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.composer-file-chip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 33px;
+  padding: 3px 4px 3px 6px;
+  border: 1px solid #384468;
+  border-radius: 8px;
+  background: #202849;
+  font-size: 12px;
+}
+.composer-file-type {
+  padding: 3px 5px;
+  border-radius: 4px;
+  color: #d5deff;
+  background: #363f6c;
+  font: 650 9px/1.15 var(--mono);
+  letter-spacing: .02em;
+}
+.composer-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-file-size { color: var(--muted); font: 10px/1 var(--mono); white-space: nowrap; }
+.composer-file-remove {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  padding: 0 0 2px;
+  color: #c7d3fa;
+  background: transparent;
+  font: 16px/1 var(--sans);
+}
+.composer-file-remove:not(:disabled):hover { color: #fff; background: #404d78; }
 
 .run-overview {
   grid-template-columns: minmax(0, 1fr) minmax(260px, .61fr);
@@ -416,6 +470,8 @@ body {
   .topbar-inner { min-height: 52px; }
   .composer { padding: 10px 10px; }
   .composer textarea { min-height: 72px; font-size: 16px; }
+  .composer-attach { flex-basis: 44px; width: 44px; height: 44px; }
+  .composer-submit { min-height: 42px; }
   .metrics div { padding: 5px 8px; }
   .panel-heading { min-height: 43px; padding: 6px 8px 6px 10px; }
   .panel-heading .graph-controls { gap: 4px; }

@@ -1,5 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,6 +9,8 @@ import { holdSprite } from './sprite.mjs';
 import { createStudioFeed, studioEvent, studioRun } from './studio.mjs';
 import { createSiteSessions } from './site-session.mjs';
 import { createTools } from './tools.mjs';
+import { prepareAttachments } from './attachments.mjs';
+import { artifactType, listRunArtifacts, maxUploadBodyBytes, readArtifact, readInput, storeRunInputs } from './run-files.mjs';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
 const port = Number(process.env.PORT || 8080);
@@ -117,6 +119,8 @@ const staticFiles = new Map(await Promise.all([
   ['/axis-space.js', 'axis-space.js', 'text/javascript; charset=utf-8'],
   ['/axis-layout.js', 'axis-layout.js', 'text/javascript; charset=utf-8'],
   ['/composer.js', 'composer.js', 'text/javascript; charset=utf-8'],
+  ['/studio-files.js', 'studio-files.js', 'text/javascript; charset=utf-8'],
+  ['/studio-file-previews.css', 'studio-file-previews.css', 'text/css; charset=utf-8'],
   ['/review', 'index.html', 'text/html; charset=utf-8'],
   ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
   ['/styles.css', 'styles.css', 'text/css; charset=utf-8'],
@@ -135,27 +139,36 @@ for (const file of ['three.module.js', 'three.core.js']) {
     type: 'text/javascript; charset=utf-8',
   });
 }
+for (const file of ['pdf', 'pdf.worker']) {
+  staticFiles.set('/vendor/' + file + '.mjs', {
+    body: await readFile(new URL('../node_modules/pdfjs-dist/build/' + file + '.min.mjs', import.meta.url)),
+    type: 'text/javascript; charset=utf-8',
+  });
+}
 const unlockTemplate = await readFile(new URL('../public/unlock.html', import.meta.url), 'utf8');
 const unlockStyle = await readFile(new URL('../public/unlock.css', import.meta.url));
+const pdfAssets = { fonts: 'standard_fonts', cmaps: 'cmaps', wasm: 'wasm' };
 
 let running = false;
-function startRun(goal, attributes = {}) {
-  const run = { id: randomUUID(), goal, status: 'running', startedAt: now(),
+let preparing = false;
+function startRun(goal, attributes = {}, id = randomUUID(), attachments = []) {
+  const run = { id, goal, status: 'running', startedAt: now(),
     provider: provider.name, finishedAt: null, result: null, nodes: [], events: [], ...attributes };
   appendEvent(run, { type: 'run.started', data: { status: 'running' } });
   running = true;
   if (run.studioVisible) studio.refresh();
-  void execute(run).catch((error) => { running = false; console.error(error.message); });
+  void execute(run, attachments).catch((error) => { running = false; console.error(error.message); });
   return run;
 }
 
 function requestedOutput(goal) {
-  const name = goal.match(/\b(?:save|export|write)\b[^.!?\n]{0,150}?\b(?:as|to|named|called)\s+[`"']?([a-z0-9][a-z0-9._-]{0,61}\.(?:md|txt|json))\b/i)?.[1];
-  if (!name) return undefined;
+  const pattern = /\b(?:save|export|write|create|generate|render|make)\s+(?:[^.!?\n]{0,150}?\b(?:as|to|named|called)\s+)?[`"']?([a-z0-9][a-z0-9._-]{0,61}\.[a-z0-9]{1,6})\b/gi;
+  const name = [...goal.matchAll(pattern)].find((match) => artifactType(match[1]))?.[1];
+  if (!name) return;
   return { name, verify: /\b(?:verify|check|confirm)\b[^.!?\n]{0,150}\b(?:file|artifact|contains?|includes?)\b/i.test(goal) };
 }
 
-async function execute(run) {
+async function execute(run, attachments) {
   const controller = new AbortController();
   let releaseHold = async () => {};
   try {
@@ -165,15 +178,17 @@ async function execute(run) {
       GITHUB_REPOSITORY: publicRepository,
       GITHUB_REF: process.env.GITHUB_REF,
     } : process.env;
-    const tools = createTools(workspace(run.id), toolEnv);
+    const tools = createTools(workspace(run.id), toolEnv, { attachments, visualInput: provider.visualInput });
+    const requestedFile = run.studioSession ? requestedOutput(run.goal) : undefined;
     const result = await runAgent({
       goal: run.goal,
       complete: provider.complete,
       tools: run.deliverable ? { github_read: tools.github_read } : tools,
-      limits: run.studioSession ? { ...limits, minCompletedDepth: 0 } : limits,
-      requestedFile: run.studioSession ? requestedOutput(run.goal) : undefined,
+      limits: run.studioSession ? { ...limits, minCompletedDepth: 0, ...(attachments.length || requestedFile ? { maxTurns: 15 } : {}) } : limits,
+      requestedFile,
+      attachments: attachments.map(({ id, name, sections, mime }) => ({ id, name, mime, sections: sections.length })),
       signal: controller.signal,
-      onEvent(event) {
+      async onEvent(event) {
         const node = event.data?.node;
         if (node) {
           const index = run.nodes.findIndex((existing) => existing.id === node.id);
@@ -181,6 +196,13 @@ async function execute(run) {
           else run.nodes[index] = node;
         }
         appendEvent(run, event);
+        const data = event.data;
+        if (run.studioSession && event.type === 'tool.finished' && data.status === 'completed' &&
+            ['save_artifact', 'save_source_sections'].includes(data.name)) {
+          run.artifacts = await getArtifacts(run.id).catch(() => run.artifacts ?? []);
+          persist(run);
+          studio.refresh(run);
+        }
       },
     });
     run.result = result.result;
@@ -215,12 +237,12 @@ async function execute(run) {
       run.result = { summary: 'Saved and verified ' + name + ' against ' + requiredText.length +
         ' content checks. The file uses the selected GitHub source sections and records the source revision.' };
     }
-    if (run.studioSession) run.artifacts = await getArtifacts(run.id);
     run.status = 'completed';
   } catch (error) {
     run.status = 'failed';
     run.error = error instanceof Error ? error.message : 'The run could not finish.';
   } finally {
+    if (run.studioSession) run.artifacts = await getArtifacts(run.id).catch(() => []);
     run.finishedAt = now();
     appendEvent(run, { type: 'run.finished', data: { status: run.status } });
     if (run.studioVisible) studio.refresh();
@@ -241,18 +263,26 @@ function json(res, status, data, extraHeaders = {}) {
   res.end(JSON.stringify(data));
 }
 async function readBody(req, maxBytes = 12_000) {
+  const tooLarge = () => Object.assign(new Error('Request body is too large.'), { code: 'BODY_TOO_LARGE' });
+  if (Number(req.headers['content-length']) > maxBytes) {
+    req.resume();
+    throw tooLarge();
+  }
   let size = 0;
   const chunks = [];
-  for await (const data of req) {
+  for await (const data of req.iterator({ destroyOnReturn: false })) {
     size += data.length;
-    if (size > maxBytes) throw new Error('Request body is too large.');
+    if (size > maxBytes) {
+      req.resume();
+      throw tooLarge();
+    }
     chunks.push(data);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks, size).toString('utf8');
 }
 
-async function readJson(req) {
-  return JSON.parse(await readBody(req));
+async function readJson(req, limit) {
+  return JSON.parse(await readBody(req, limit));
 }
 
 function returnPath(candidate) {
@@ -320,19 +350,63 @@ function approvedBroadcast(goal, deliverable) {
     JSON.stringify(deliverable.requiredText) === JSON.stringify(expected.requiredText);
 }
 
-async function getArtifacts(id) {
-  let files;
+function getArtifacts(id) {
+  return listRunArtifacts(workspace(id), id);
+}
+
+function byteRange(value, length) {
+  const match = typeof value === 'string' && value.match(/^bytes=(\d*)-(\d*)$/);
+  if (!match || (!match[1] && !match[2])) return;
+  const start = match[1] ? Number(match[1]) : Math.max(0, length - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(length - 1, Number(match[2])) : length - 1;
+  if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end >= start && end < length) {
+    return { start, end };
+  }
+}
+
+async function sendRunFile(req, res, url, session) {
+  const { searchParams: query } = url;
+  const id = query.get('run');
+  const kind = query.get('kind');
+  const name = query.get('name');
+  const missing = () => json(res, 404, { error: 'File not found.' });
+  if (!id || !/^[a-f0-9-]{36}$/i.test(id) || !['artifact', 'input'].includes(kind)) return missing();
+  const run = journal(findRun.get(id));
+  const owned = run?.studioSession === session;
+  const published = kind === 'artifact' && !owned ? journal(getReview.get()) : null;
+  const listed = published?.id === id && published.artifacts?.some((file) => file.name === name);
+  if (!owned && !listed) return missing();
+  const input = kind === 'input' ? run?.attachments?.find((file) => file.id === name) : undefined;
+  const mime = kind === 'input' ? input?.mime : artifactType(name);
+  if (!mime) return missing();
+  let bytes;
   try {
-    files = await readdir(workspace(id), { withFileTypes: true });
+    bytes = kind === 'input' ? await readInput(workspace(id), input) : await readArtifact(workspace(id), name);
   } catch (error) {
-    if (error.code === 'ENOENT') return [];
+    if (error.code === 'ENOENT') return missing();
     throw error;
   }
-  return Promise.all(files.filter((item) => item.isFile() && /\.(md|txt|json)$/.test(item.name))
-    .slice(0, 8).map(async (item) => ({
-      name: item.name,
-      content: await readFile(join(workspace(id), item.name), 'utf8'),
-    })));
+  const filename = input?.name ?? name;
+  const asciiName = filename.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  const inline = query.get('download') !== '1' && (mime === 'application/pdf' || mime.startsWith('image/'));
+  const disposition = (inline ? 'inline' : 'attachment') + '; filename="' + asciiName + '"; filename*=UTF-8\'\'' +
+    encodeURIComponent(filename.toWellFormed()).replace(/['()*]/g, (char) => '%' + char.charCodeAt(0).toString(16));
+  const length = bytes.length;
+  const fileHeaders = { ...headers, 'cache-control': 'private, no-store', 'content-type': mime,
+    'content-disposition': disposition, 'accept-ranges': 'bytes', 'cross-origin-resource-policy': 'same-origin',
+  };
+  if (mime.startsWith('text/html')) fileHeaders['content-security-policy'] = "sandbox; default-src 'none'";
+  const range = req.headers.range && byteRange(req.headers.range, length);
+  if (req.headers.range && !range) {
+    res.writeHead(416, { ...fileHeaders, 'content-range': 'bytes */' + length });
+    return res.end();
+  }
+  if (range) {
+    fileHeaders['content-range'] = 'bytes ' + range.start + '-' + range.end + '/' + length;
+    bytes = bytes.subarray(range.start, range.end + 1);
+  }
+  res.writeHead(range ? 206 : 200, { ...fileHeaders, 'content-length': bytes.length });
+  return res.end(req.method === 'HEAD' ? undefined : bytes);
 }
 
 async function serve(req, res, allowOperator) {
@@ -367,6 +441,16 @@ async function serve(req, res, allowOperator) {
         res.writeHead(200, { ...headers, 'content-type': file.type });
         return res.end(method === 'HEAD' ? undefined : file.body);
       }
+      const pdfAsset = path.match(/^\/vendor\/pdf-(fonts|cmaps|wasm)\/([a-z0-9_-]+\.(?:pfb|ttf|bcmap|wasm|js))$/i);
+      if (pdfAsset && Object.hasOwn(pdfAssets, pdfAsset[1])) {
+        const body = await readFile(new URL('../node_modules/pdfjs-dist/' + pdfAssets[pdfAsset[1]] + '/' + pdfAsset[2], import.meta.url))
+          .catch(error => { if (error.code !== 'ENOENT') throw error; });
+        if (!body) return json(res, 404, { error: 'File not found.' });
+        const type = pdfAsset[2].endsWith('.js') ? 'text/javascript; charset=utf-8'
+          : pdfAsset[2].endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream';
+        res.writeHead(200, { ...headers, 'content-type': type });
+        return res.end(method === 'HEAD' ? undefined : body);
+      }
       if (path === '/api/studio' || (path === '/api/studio/events' && method === 'GET')) {
         let run = null;
         if (url.searchParams.has('run')) {
@@ -380,6 +464,7 @@ async function serve(req, res, allowOperator) {
         const saved = getReview.get();
         return json(res, 200, { run: saved ? JSON.parse(saved.payload) : null });
       }
+      if (path === '/api/studio/files') return await sendRunFile(req, res, url, session);
     }
     if (path === '/api/studio/compose' && method === 'POST') {
       if (req.headers.origin && !siteOrigins.has(req.headers.origin)) {
@@ -388,19 +473,39 @@ async function serve(req, res, allowOperator) {
       if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
         return json(res, 415, { error: 'Send the goal as JSON.' });
       }
-      let body;
+      if (running || preparing) return json(res, 409, { error: 'A run is already active or starting. Try again shortly.' });
+      preparing = true;
       try {
-        body = await readJson(req);
-      } catch {
-        return json(res, 400, { error: 'Expected a JSON body up to 12 KiB.' });
+        let body;
+        try {
+          body = await readJson(req, maxUploadBodyBytes);
+        } catch (error) {
+          return error.code === 'BODY_TOO_LARGE'
+            ? json(res, 413, { error: 'Attach up to four files, each 5 MiB or less.' })
+            : json(res, 400, { error: 'Expected a JSON request.' });
+        }
+        const goal = body?.goal ?? '';
+        if (typeof goal !== 'string' || goal.length > 8000) {
+          return json(res, 400, { error: 'Keep your message under 8,000 characters.' });
+        }
+        let uploads;
+        try {
+          uploads = await prepareAttachments(body?.attachments);
+        } catch (error) {
+          return json(res, 400, { error: error.message || 'Could not read the files.' });
+        }
+        if (!goal.trim() && !uploads.length) return json(res, 400, { error: 'Enter a goal or attach a file.' });
+        if (!provider.visualInput && uploads.some((file) => file.image || file.sections.some((section) => section.image))) {
+          return json(res, 400, { error: 'The configured model cannot analyze images or scanned pages.' });
+        }
+        const id = randomUUID();
+        const attachments = await storeRunInputs(workspace(id), id, body.attachments, uploads);
+        const run = startRun(goal.trim() || 'Review the attached files and summarize their useful information.',
+          { studioSession: session, ...(attachments.length && { attachments }) }, id, uploads);
+        return json(res, 202, { id: run.id, status: run.status });
+      } finally {
+        preparing = false;
       }
-      const goal = body?.goal;
-      if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) {
-        return json(res, 400, { error: 'Provide a goal up to 8,000 characters.' });
-      }
-      if (running) return json(res, 409, { error: 'A run is already active. Try again when it finishes.' });
-      const run = startRun(goal.trim(), { studioSession: session });
-      return json(res, 202, { id: run.id, status: run.status });
     }
     if (!operatorRoute) return json(res, 404, { error: 'Route not found.' });
     if (!timingSafeEqual(hash(req.headers.authorization || ''), operatorDigest)) {
@@ -425,7 +530,7 @@ async function serve(req, res, allowOperator) {
       if (studioVisible && !approvedBroadcast(goal.trim(), deliverable)) {
         return json(res, 400, { error: 'Live sharing is limited to the enabled public SDK example.' });
       }
-      if (running) return json(res, 409, { error: 'A run is already active.' });
+      if (running || preparing) return json(res, 409, { error: 'A run is already active or starting.' });
       const run = startRun(goal.trim(), {
         ...(studioVisible && { studioVisible: true }),
         ...(deliverable && { deliverable: { name: deliverable.name, path: deliverable.path,
@@ -443,6 +548,7 @@ async function serve(req, res, allowOperator) {
     }
     if (method === 'POST' && match[2]) {
       if (run.status !== 'completed') return json(res, 409, { error: 'Publish a completed run.' });
+      if (run.attachments?.length) return json(res, 409, { error: 'Runs using uploaded files are kept in their original Studio session.' });
       const { studioSession: _session, ...record } = run;
       const review = { ...record, events: run.events.map(reviewEvent), artifacts: await getArtifacts(run.id) };
       saveReview.run(JSON.stringify(review));

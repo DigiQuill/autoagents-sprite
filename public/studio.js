@@ -1,3 +1,5 @@
+import { renderStudioFiles } from '/studio-files.js';
+
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map((node) => [node.id, node]));
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const cards = {
@@ -105,6 +107,9 @@ function describe(event) {
   const data = event.data || {};
   const type = String(event.type ?? 'activity').toLowerCase();
   const tool = data.tool ?? data.name;
+  if (type === 'tool.finished' && tool === 'read_attachment' && data.output?.fileId) {
+    return { kind: 'tool', icon: '↗', label: ['Read attachment', data.output.name, data.output.sectionLabel].filter(Boolean).join(' · ') };
+  }
   if (tone(data.status ?? data.node?.status) === 'error' || /failed|error|interrupt/.test(type)) {
     return { kind: 'error', icon: '!', label: words(type) + (tool ? ' · ' + words(tool) : '') };
   }
@@ -662,12 +667,13 @@ function renderInspector(nodes, visible, followsLatest, phases) {
   panel.setAttribute('aria-labelledby', 'tab-' + state.tab);
   setText(ui['inspector-context'], node?.title || '');
   const sources = state.tab === 'sources' ? sourcesOf(visible) : [];
+  const attachments = state.tab === 'sources' ? state.run?.attachments ?? [] : [];
   const artifact = followsLatest || visible.length === state.events.length ? state.run?.artifacts ?? [] : [];
   const final = followsLatest || visible.length === state.events.length ? state.run?.result : null;
   const children = state.tab === 'agent' && node ? [...nodes.values()].filter((item) => item.parentId === node.id) : [];
   const agentEvents = state.tab === 'agent' && node ? visible.filter(({ event }) => event.nodeId === node.id) : [];
   const position = axisSpace?.positionFor?.(node?.id);
-  const value = { agent: [node, children, agentEvents.slice(-4), position], event: selected, sources, output: [final, artifact] }[state.tab];
+  const value = { agent: [node, children, agentEvents.slice(-4), position], event: selected, sources: [attachments, sources], output: [final, artifact] }[state.tab];
   const identity = JSON.stringify([state.tab, state.tab === 'agent' ? node?.id : state.tab === 'event' ? state.event : state.run?.id]);
   const signature = JSON.stringify([identity, value]);
   if (signature === state.inspectorSignature) return;
@@ -724,6 +730,8 @@ function renderInspector(nodes, visible, followsLatest, phases) {
         ['Model turn', eventDetails.turn],
         ['Elapsed', Number.isFinite(duration) ? (duration >= 1000 ? (duration / 1000).toFixed(1) + ' s' : duration + ' ms') : null],
         ['Tool', words(eventDetails.name ?? eventDetails.tool)],
+        ['File', eventDetails.output?.fileId ? eventDetails.output.name : null],
+        ['Section', eventDetails.output?.sectionLabel],
         ['Connector', eventDetails.output?.connector],
       ]) {
         if (!value) continue;
@@ -756,6 +764,10 @@ function renderInspector(nodes, visible, followsLatest, phases) {
       }
     } else noContent('Select an event in Activity to see what happened.');
   } else if (state.tab === 'sources') {
+    if (attachments.length) {
+      body.append(element('h3', '', 'Attachments'));
+      renderStudioFiles(body, attachments, { kind: 'input' });
+    }
     for (const source of sources) {
       const item = element('div', 'source-item');
       if (source.href) {
@@ -768,15 +780,10 @@ function renderInspector(nodes, visible, followsLatest, phases) {
       item.append(element('p', '', [words(source.connector), source.revision, source.offset].filter(Boolean).join(' · ')));
       body.append(item);
     }
-    if (!sources.length) noContent('Sources appear after a connector returns evidence.');
+    if (!sources.length && !attachments.length) noContent('Attachments and sources appear here when the run uses them.');
   } else {
     if (final) showResult(body, final);
-    for (const file of Array.isArray(artifact) ? artifact : []) {
-      if (typeof file?.name !== 'string' || typeof file.content !== 'string') continue;
-      const item = element('details');
-      item.append(element('summary', '', file.name), element('pre', '', pretty(file.content)));
-      body.append(item);
-    }
+    renderStudioFiles(body, artifact);
     if (!body.childElementCount) noContent('The completed run’s deliverables appear here.');
   }
   panel.replaceChildren(body);
@@ -1017,6 +1024,10 @@ function paint() {
   setText(ui['active-count'], String([...nodes.values()].filter((node) => tone(node.status) === 'running').length));
   setText(ui['event-count'], String(visible.length));
   setText(ui['graph-count'], agentCount);
+  const inputCount = state.run?.attachments?.length ?? 0;
+  const outputCount = state.run?.artifacts?.length ?? 0;
+  setText(ui['tab-sources'], inputCount ? 'Sources (' + inputCount + ')' : 'Sources');
+  setText(ui['tab-output'], outputCount ? 'Output (' + outputCount + ')' : 'Output');
   setText(ui['run-id'], state.run?.id ? 'Run ' + state.run.id : '');
   const connection = historic ? ['recorded', state.playing ? 'Replaying run' : 'Replay paused']
     : state.run && tone(status) !== 'running' ? ['recorded', 'Recorded run'] : state.connection === 'open'

@@ -2,11 +2,19 @@ const form = document.querySelector('#composer');
 const goal = document.querySelector('#composer-goal');
 const submit = document.querySelector('#composer-submit');
 const status = document.querySelector('#composer-status');
+const filePicker = document.querySelector('#composer-files');
+const attach = document.querySelector('#composer-attach');
+const attachmentList = document.querySelector('#composer-attachments');
 const featuredRun = document.querySelector('#composer-featured');
 const watchRunKey = 'axis:watch-run';
 const lastRunKey = 'axis:last-run';
 const runIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const supportedFile = /\.(?:pdf|docx|xlsx|pptx|csv|tsv|txt|md|markdown|json|png|jpe?g|webp)$/i;
+const maxFileBytes = 5 * 1024 * 1024;
+const maxFiles = 4;
+const attached = [];
 let busy = false;
+let dragDepth = 0;
 let visibleRun = readRun(watchRunKey);
 let lastRun = readRun(lastRunKey) ?? visibleRun;
 
@@ -36,7 +44,89 @@ function showStatus(text = '', tone = '') {
 
 function renderSubmit() {
   submit.disabled = busy;
+  filePicker.disabled = busy;
+  attach.disabled = busy;
+  attach.setAttribute('aria-label', attached.length ? 'Attach files or photos, ' + attached.length + ' attached' : 'Attach files or photos');
   form.setAttribute('aria-busy', String(busy));
+  for (const button of attachmentList.querySelectorAll('button')) button.disabled = busy;
+}
+
+function sizeLabel(bytes) {
+  return bytes < 1024 ? bytes + ' B'
+    : bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + ' KB'
+    : (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function renderAttachments() {
+  attachmentList.replaceChildren();
+  for (const file of attached) {
+    const chip = document.createElement('li');
+    chip.className = 'composer-file-chip';
+    const type = document.createElement('span');
+    type.className = 'composer-file-type';
+    const extension = file.name.split('.').at(-1).toUpperCase();
+    type.textContent = extension === 'MARKDOWN' ? 'MD' : extension;
+    type.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'composer-file-name';
+    name.textContent = file.name;
+    name.title = file.name;
+    const size = document.createElement('span');
+    size.className = 'composer-file-size';
+    size.textContent = sizeLabel(file.size);
+    const remove = document.createElement('button');
+    remove.className = 'composer-file-remove';
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', 'Remove ' + file.name);
+    remove.addEventListener('click', () => {
+      attached.splice(attached.indexOf(file), 1);
+      renderAttachments();
+      showStatus(file.name + ' removed.');
+      attach.focus();
+    });
+    chip.append(type, name, size, remove);
+    attachmentList.append(chip);
+  }
+  attachmentList.hidden = !attached.length;
+  renderSubmit();
+}
+
+function addFiles(files) {
+  if (busy) return;
+  const messages = new Set();
+  let added = 0;
+  for (const file of files) {
+    if (!supportedFile.test(file.name)) {
+      messages.add(file.name + ' has an unsupported format.');
+    } else if (!file.size || file.size > maxFileBytes) {
+      messages.add(file.name + (file.size ? ' exceeds 5 MB.' : ' is empty.'));
+    } else if (attached.some((other) => other.name === file.name && other.size === file.size && other.lastModified === file.lastModified)) {
+      messages.add(file.name + ' is already attached.');
+    } else if (attached.length >= maxFiles) {
+      messages.add('Attach up to four files per run.');
+    } else {
+      attached.push(file);
+      added += 1;
+    }
+  }
+  renderAttachments();
+  if (messages.size) showStatus([...messages].slice(0, 3).join(' '), 'error');
+  else if (added) showStatus(attached.length + (attached.length === 1 ? ' file attached.' : ' files attached.'));
+}
+
+function encodeAttachment(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      const content = typeof reader.result === 'string' ? reader.result.split(',')[1] : null;
+      if (content) resolve({ name: file.name, content });
+      else reject(new Error('Could not read ' + file.name + '.'));
+    }, { once: true });
+    reader.addEventListener('error', () => reject(new Error('Could not read ' + file.name + '.')), { once: true });
+    reader.addEventListener('abort', () => reject(new Error('Could not read ' + file.name + '.')), { once: true });
+    reader.readAsDataURL(file);
+  });
 }
 
 function renderScope() {
@@ -59,20 +149,26 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (busy) return;
   const draft = goal.value.trim();
-  if (!draft) {
-    showStatus('Enter a task to start a run.', 'error');
+  if (!draft && !attached.length) {
+    showStatus('Enter a task or attach a file to start a run.', 'error');
     goal.focus();
     return;
   }
 
   busy = true;
   renderSubmit();
-  showStatus('Starting your run…');
+  showStatus(attached.length ? 'Reading your attachments…' : 'Starting your run…');
   try {
+    const attachments = await Promise.all(attached.map(encodeAttachment)).catch((error) => {
+      showStatus(error.message, 'error');
+      return null;
+    });
+    if (!attachments) return;
+    if (attachments.length) showStatus('Sending your files…');
     const response = await fetch('/api/studio/compose', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ goal: draft }),
+      body: JSON.stringify({ goal: draft, ...(attachments.length ? { attachments } : {}) }),
     });
     if (response.status === 401) {
       window.location.assign('/unlock?next=%2Fstudio');
@@ -86,6 +182,8 @@ form.addEventListener('submit', async (event) => {
     }
 
     selectRun(data.id);
+    attached.length = 0;
+    renderAttachments();
     showStatus('Run started. Follow its agents in Agent space.', 'success');
     if (matchMedia('(max-width: 760px)').matches) {
       document.querySelector('.graph')?.scrollIntoView({
@@ -98,6 +196,35 @@ form.addEventListener('submit', async (event) => {
     busy = false;
     renderSubmit();
   }
+});
+
+attach.addEventListener('click', () => filePicker.click());
+filePicker.addEventListener('change', () => {
+  addFiles(filePicker.files);
+  filePicker.value = '';
+});
+form.addEventListener('dragenter', (event) => {
+  if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+  event.preventDefault();
+  dragDepth += 1;
+  form.toggleAttribute('data-file-drop', !busy);
+});
+form.addEventListener('dragover', (event) => {
+  if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+});
+form.addEventListener('dragleave', (event) => {
+  if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) form.removeAttribute('data-file-drop');
+});
+form.addEventListener('drop', (event) => {
+  if (!event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  dragDepth = 0;
+  form.removeAttribute('data-file-drop');
+  addFiles(event.dataTransfer.files);
 });
 
 for (const example of form.querySelectorAll('[data-draft]')) {

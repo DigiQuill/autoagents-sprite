@@ -1,54 +1,66 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { gatewayUrl } from './provider.mjs';
+import { artifactType, readArtifact, readArtifactText, saveRunArtifact } from './run-files.mjs';
 
-const maxArtifactBytes = 32_768;
-const artifactName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,61}\.(md|txt|json)$/;
 const artifactDigest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const text = { type: 'string' };
 const texts = { type: 'array', items: text };
 const object = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
 
-export function createTools(workspace, env = process.env) {
+export function createTools(workspace, env = process.env, { attachments = [], visualInput = false } = {}) {
   const sources = new Map();
-  async function save({ name, content }, { node }) {
-    if (typeof name !== 'string' || !artifactName.test(name) || typeof content !== 'string' ||
-        !content.trim() || Buffer.byteLength(content) > maxArtifactBytes) {
-      throw new Error('Provide a supported filename and nonempty content up to 32 KiB.');
-    }
-    await mkdir(workspace, { recursive: true, mode: 0o700 });
-    const path = join(workspace, name);
-    const staging = path + '.' + node.id + '.tmp';
-    await writeFile(staging, content, { mode: 0o600 });
-    await rename(staging, path);
-    return { name, bytes: Buffer.byteLength(content), sha256: artifactDigest(content) };
+  function save({ name, content }) {
+    return saveRunArtifact(workspace, name, content);
   }
   const tools = {
     save_artifact: {
-      description: 'Save a Markdown, plain text, or JSON file to this run. Input {"name":"file.md","content":"..."}.',
+      description: 'Save a real PDF or DOCX from Markdown, an XLSX from CSV or a JSON row matrix, or a Markdown, TXT, JSON, CSV, TSV, or HTML file. Input {"name":"report.pdf","content":"# Report\\n..."}; use the desired extension.',
       inputSchema: object({ name: text, content: text }, ['name', 'content']),
       run: save,
     },
     verify_artifact: {
-      description: 'Read a saved artifact from disk and verify SHA-256 and required text. Returns its text to support independent review. Input {"name":"file.md","requiredText":["literal phrase"]}.',
+      description: 'Reopen a saved file, check its SHA-256 and required text, and return the extracted text. Input {"name":"report.pdf","requiredText":["literal phrase"]}.',
       inputSchema: object({ name: text, requiredText: texts }, ['name', 'requiredText']),
       async run({ name, requiredText = [] }) {
-        if (typeof name !== 'string' || !artifactName.test(name) || !Array.isArray(requiredText) ||
+        if (!artifactType(name) || !Array.isArray(requiredText) ||
             requiredText.length > 12 || requiredText.some((v) => typeof v !== 'string' || !v || v.length > 300)) {
           throw new Error('Provide a supported filename and up to 12 short literal strings.');
         }
-        const path = join(workspace, name);
-        const { size } = await stat(path);
-        if (size > maxArtifactBytes) throw new Error('Artifact exceeds 32 KiB.');
-        const bytes = await readFile(path);
-        const contents = bytes.toString('utf8');
+        const bytes = await readArtifact(workspace, name);
+        const contents = await readArtifactText(name, bytes);
         const missingText = requiredText.filter((text) => !contents.includes(text));
-        return { name, bytes: size, sha256: artifactDigest(bytes), passed: size > 0 && !missingText.length,
-          missingText, text: contents.slice(0, 12_000) };
+        return { name, bytes: bytes.length, sha256: artifactDigest(bytes), passed: bytes.length > 0 && !missingText.length,
+          missingText, text: contents.slice(0, 4500) };
       },
     },
   };
+  if (attachments.length) {
+    tools.read_attachment = {
+      description: 'Read one attachment section. Start at section 1. A photo or scan includes an image. For a PDF chart or layout, set visual:true. Use nextSection or nextOffset for more. Input {"id":"file-1","section":1}.',
+      inputSchema: object({ id: text, section: { type: 'integer' }, offset: { type: 'integer' }, visual: { type: 'boolean' } }, ['id']),
+      async run({ id, section = 1, offset = 0, visual = false }) {
+        const file = attachments.find(item => item.id === id);
+        if (!file) throw new Error('Use one of the attachment IDs listed in this assignment.');
+        const selected = file.sections[section - 1];
+        const sectionText = selected?.text ?? '';
+        if (!Number.isSafeInteger(section) || !selected || !Number.isSafeInteger(offset) ||
+            offset < 0 || offset > sectionText.length) {
+          throw new Error('Select a valid 1-based section and text offset.');
+        }
+        const end = Math.min(offset + 3500, sectionText.length);
+        let image = selected.image ?? (section === 1 ? file.image : undefined);
+        if (!image && visualInput && visual === true && file.renderPage) image = await file.renderPage(selected.page);
+        return {
+          id, name: file.name, mime: file.mime, section, sectionLabel: selected.label, sections: file.sections.length,
+          ...(selected.page && { page: selected.page }),
+          text: sectionText.slice(offset, end),
+          ...(end < sectionText.length && { nextOffset: end }),
+          ...(section < file.sections.length && { nextSection: section + 1 }),
+          ...(image && !offset && { images: [image] }),
+        };
+      },
+    };
+  }
   if (env.FLY_ORG_SLUG) {
     if (!/^[a-z0-9][a-z0-9-]{0,70}$/.test(env.FLY_ORG_SLUG)) throw new Error('Invalid Fly organization slug.');
     tools.fly_inventory = {

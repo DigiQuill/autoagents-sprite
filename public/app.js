@@ -1,3 +1,5 @@
+import { renderStudioFiles } from '/studio-files.js';
+
 const ui = Object.fromEntries(
   [...document.querySelectorAll("[id]")].map((element) => [element.id, element]),
 );
@@ -245,20 +247,9 @@ function renderEvidence(events, nodes) {
   show("all");
 }
 
-function downloadArtifact(file) {
-  const url = URL.createObjectURL(new Blob([file.content], { type: "text/plain;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = file.name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function renderArtifacts(artifacts) {
   const files = Array.isArray(artifacts) ? artifacts.filter((file) => (
-    typeof file?.name === "string" && file.name && typeof file.content === "string"
+    typeof file?.name === "string" && file.name && (typeof file.content === "string" || typeof file.url === "string")
   )) : [];
   ui["artifact-panel"].hidden = files.length === 0;
   ui["artifact-link"].hidden = files.length === 0;
@@ -266,28 +257,7 @@ function renderArtifacts(artifacts) {
   if (!files.length) return;
 
   ui["artifact-count"].textContent = files.length + (files.length === 1 ? " file" : " files");
-  const list = element("ul", "record-list");
-  for (const file of files) {
-    const item = element("li");
-    const details = element("details");
-    details.open = files.length === 1;
-    const summary = element("summary");
-    const size = new TextEncoder().encode(file.content).byteLength;
-    const sizeLabel = size < 1024 ? size + " B" : (size / 1024).toFixed(1) + " KiB";
-    summary.append(element("span", "filename", file.name), element("span", "record-size", sizeLabel));
-    details.append(summary);
-    const download = element("button", "download", "Download");
-    download.type = "button";
-    download.setAttribute("aria-label", "Download " + file.name);
-    download.addEventListener("click", () => downloadArtifact(file));
-    details.append(download);
-    details.append(file.content
-      ? element("pre", "payload", file.content)
-      : element("p", "event-message muted", "Empty file."));
-    item.append(details);
-    list.append(item);
-  }
-  ui["artifact-list"].append(list);
+  renderStudioFiles(ui["artifact-list"], files);
 }
 
 function showRun(run) {

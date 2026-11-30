@@ -100,4 +100,12 @@ Live sharing accepts this exact public brief and deliverable. The event stream i
 
 Set `AXIS_SITE_PASSWORD` to a separate password of 20 to 256 characters in the Sprite’s private environment. Visitors unlock the site to visit the homepage, Studio, and Run Review and start free-form runs. Their browser stays signed in for up to seven days. The Sprite enforces this check on pages, assets, and APIs, including requests to its generated hostname. Studio keeps each run, its journal, and its artifacts in the initiating session. The model can use the configured public GitHub repository and the run’s own file tools. Studio permits a single active run on the Sprite and keeps its output out of the shared review feed.
 
+### Files in Studio
+
+Use the **+** beside the composer or drop files onto it. A run accepts up to four files of 5 MiB each. Supported formats include PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), CSV, TSV, text, Markdown, JSON, PNG, JPEG, and WebP.
+
+The Sprite extracts document text, spreadsheet cells and slide text. Axis can send an uploaded photo or a rasterized PDF page to the existing Qwen vision model. The run journal records the file and section read. **Sources** shows the attached files. **Output** shows generated files, with downloads and previews for PDFs, documents, and tables.
+
+Ask for an output such as `report.pdf`, `brief.docx`, or `data.xlsx`. Axis also writes CSV, TSV, Markdown, plain text, JSON, and static HTML. PDF and Office exports are generated on the Sprite. Verification reopens the actual file before checking the text and hash. Uploaded files and generated outputs from that run are available only to its Studio session.
+
 See the [animation library review](docs/motion-review.md) for the choices behind the interface. `npm test` covers delegation, concurrency, tools, cancellation, and the public activity stream. The preflight script checks real provider and connector access from the target environment.

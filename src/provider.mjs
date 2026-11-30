@@ -76,7 +76,8 @@ export function createProvider(env = process.env) {
     if (!env.MODEL_ID) throw new Error('Set MODEL_ID to the installed Ollama model.');
     return {
       name: 'Ollama/' + env.MODEL_ID,
-      async complete({ messages, signal, requiredAction, toolSchemas = [] }) {
+      visualInput: true,
+      async complete({ messages, signal, requiredAction, fileWork, toolSchemas = [] }) {
         const toolVariants = toolSchemas.map(({ name, input }) => ({
           properties: { action: { const: 'tool' }, name: { const: name }, input },
           required: ['action', 'name', 'input'], additionalProperties: false,
@@ -90,7 +91,7 @@ export function createProvider(env = process.env) {
           body: JSON.stringify({
             model: env.MODEL_ID, messages, stream: false, think: false,
             format: messages.some(({ role }) => role === 'system') ? format : 'json',
-            options: { temperature: 0, num_ctx: 4096, num_predict: 920, num_thread: 4 },
+            options: { temperature: 0, num_ctx: fileWork ? 8192 : 4096, num_predict: fileWork ? 1500 : 920, num_thread: 4 },
           }),
           signal,
         });

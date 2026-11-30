@@ -11,7 +11,22 @@
     "operator": "node --env-file-if-exists=.env scripts/operator.mjs"
   },
   "dependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "csv-parse": "7.0.3",
+    "dejavu-fonts-ttf": "2.37.3",
+    "docx": "9.16.2",
+    "exceljs": "4.4.0",
     "motion": "14.14.0",
-    "three": "0.187.0"
+    "pdfjs-dist": "6.5.438",
+    "pdfkit": "0.21.0",
+    "saxes": "6.0.0",
+    "sharp": "0.35.6",
+    "three": "0.187.0",
+    "yauzl": "3.4.0"
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "11.1.1"
+    }
   }
 }
