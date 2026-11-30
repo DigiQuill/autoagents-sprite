@@ -132,6 +132,15 @@ const staticFiles = new Map(await Promise.all([
 ])));
 staticFiles.set('/studio/', staticFiles.get('/studio'));
 staticFiles.set('/review/', staticFiles.get('/review'));
+const hacksgivingImages = [
+  ['image/webp', ['axis-orbits.webp', 'daniel-gafni.webp', 'carter-rabasa.webp', 'scott-johnston.webp', 'asaf-ashirov.webp',
+    'michael-chiang.webp', 'robert-george-crupa.webp']],
+  ['image/png', ['typesafe-ai.png', 'box.png', 'fly.png', 'pinecone.png', 'ollama.png', 'apify.png']],
+];
+await Promise.all(hacksgivingImages.flatMap(([type, files]) => files.map(async file => {
+  const body = await readFile(new URL('../public/hacksgiving/' + file, import.meta.url));
+  staticFiles.set('/hacksgiving/' + file, { body, type });
+})));
 staticFiles.set('/vendor/motion.js', {
   body: await readFile(new URL('../node_modules/motion/dist/motion.js', import.meta.url)),
   type: 'text/javascript; charset=utf-8',

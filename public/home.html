@@ -4,8 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f4f7fd">
-    <meta name="description" content="Give Axis Agent a goal, follow the specialists it sends to work, and see the evidence behind the result.">
-    <title>Axis Agent</title>
+    <meta name="description" content="Happy Hacksgiving from Axis Agent. Meet the judges, then explore how a team of AI agents takes a goal from delegation to delivery.">
+    <title>Happy Hacksgiving! · Axis Agent</title>
+    <link rel="preload" href="/hacksgiving/axis-orbits.webp" as="image">
     <link rel="stylesheet" href="/home.css">
     <script type="module" src="/home.js"></script>
   </head>
@@ -18,21 +19,74 @@
           <span>Axis Agent</span>
         </a>
         <nav class="site-nav" aria-label="Primary">
+          <a href="#judges">Judges</a>
           <a href="/studio">Studio</a>
           <a href="/review">Run review</a>
         </nav>
       </div>
     </header>
     <main class="wrap" id="main">
+      <section class="welcome" aria-labelledby="welcome-title">
+        <div class="welcome-art" aria-hidden="true"></div>
+        <div class="welcome-content">
+          <p class="welcome-edition"><span aria-hidden="true"></span> Fly.io Hacksgiving 2026</p>
+          <h1 id="welcome-title">Happy <em>Hacksgiving!</em></h1>
+          <p class="welcome-copy">Welcome to Axis Agent, a workspace where AI specialists work together toward one goal.</p>
+          <div class="actions welcome-actions">
+            <a class="action primary" href="/studio">Open Studio <span aria-hidden="true">→</span></a>
+            <a class="action secondary" href="/review">Explore a run <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+      </section>
+
+      <section class="judges" id="judges" aria-labelledby="judges-title">
+        <header class="judges-header">
+          <div>
+            <p class="section-label">The Hacksgiving judges</p>
+            <h2 id="judges-title">Thank you for your time.</h2>
+            <p class="judges-copy">We’re glad to share what we built on Fly Sprites this week.</p>
+          </div>
+          <a class="judges-source" href="https://fly.io/hacksgiving/">Official judge lineup <span aria-hidden="true">↗</span></a>
+        </header>
+        <ul class="judges-grid" aria-label="Hacksgiving judges">
+          <li class="judge-card">
+            <img class="judge-portrait" src="/hacksgiving/daniel-gafni.webp" alt="" width="64" height="64" decoding="async">
+            <div class="judge-identity"><h3>Daniel Gafni</h3><p>TypeSafe AI</p></div>
+            <span class="judge-logo"><img src="/hacksgiving/typesafe-ai.png" alt="" width="240" height="47" decoding="async"></span>
+          </li>
+          <li class="judge-card">
+            <img class="judge-portrait" src="/hacksgiving/carter-rabasa.webp" alt="" width="64" height="64" decoding="async">
+            <div class="judge-identity"><h3>Carter Rabasa</h3><p>Box</p></div>
+            <span class="judge-logo" data-company="box"><img src="/hacksgiving/box.png" alt="" width="222" height="120" decoding="async"></span>
+          </li>
+          <li class="judge-card">
+            <img class="judge-portrait" src="/hacksgiving/scott-johnston.webp" alt="" width="64" height="64" decoding="async">
+            <div class="judge-identity"><h3>Scott Johnston</h3><p>Fly.io</p></div>
+            <span class="judge-logo"><img src="/hacksgiving/fly.png" alt="" width="240" height="78" decoding="async"></span>
+          </li>
+          <li class="judge-card">
+            <img class="judge-portrait" src="/hacksgiving/asaf-ashirov.webp" alt="" width="64" height="64" decoding="async">
+            <div class="judge-identity"><h3>Asaf Ashirov</h3><p>Pinecone</p></div>
+            <span class="judge-logo"><img src="/hacksgiving/pinecone.png" alt="" width="240" height="52" decoding="async"></span>
+          </li>
+          <li class="judge-card">
+            <img class="judge-portrait" src="/hacksgiving/michael-chiang.webp" alt="" width="64" height="64" decoding="async">
+            <div class="judge-identity"><h3>Michael Chiang</h3><p>Ollama</p></div>
+            <span class="judge-logo" data-company="ollama"><img src="/hacksgiving/ollama.png" alt="" width="85" height="120" decoding="async"></span>
+          </li>
+          <li class="judge-card">
+            <img class="judge-portrait" src="/hacksgiving/robert-george-crupa.webp" alt="" width="64" height="64" decoding="async">
+            <div class="judge-identity"><h3>Robert-George Crupa</h3><p>Apify</p></div>
+            <span class="judge-logo"><img src="/hacksgiving/apify.png" alt="" width="240" height="66" decoding="async"></span>
+          </li>
+        </ul>
+      </section>
+
       <div class="hero">
         <section class="intro" aria-labelledby="intro-title">
-          <p class="platform"><span aria-hidden="true"></span> Agent workspace</p>
-          <h1 id="intro-title">See work <em>take shape.</em></h1>
+          <p class="section-label">Agent workspace</p>
+          <h2 id="intro-title">See work <em>take shape.</em></h2>
           <p class="intro-copy">Give Axis Agent a goal and watch it assemble a team, delegate to specialists, and bring their work together.</p>
-          <div class="actions">
-            <a class="action primary" href="/studio">Open Studio <span aria-hidden="true">→</span></a>
-            <a class="action secondary" href="/review">Explore a run</a>
-          </div>
         </section>
         <figure class="graph-panel" aria-labelledby="graph-title">
           <header class="graph-header">

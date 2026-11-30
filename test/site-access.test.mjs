@@ -104,6 +104,7 @@ test('site wall protects pages and run APIs and a valid login opens the composer
     assert.match(response.headers.get('content-type'), /^application\/json/);
   }
   assert.equal((await request('/home.js')).status, 404);
+  assert.equal((await request('/hacksgiving/axis-orbits.webp')).status, 404);
   assert.equal((await request('/axis-space.js')).status, 404);
   assert.equal((await request('/unlock.css')).status, 200);
   assert.equal((await compose(request, { goal: 'Try legacy authentication', accessCode: password })).status, 401);
@@ -135,7 +136,7 @@ test('site wall protects pages and run APIs and a valid login opens the composer
   assert.equal((await request('/api/review', { headers: { Cookie: cookie.replace('__Host-axis-session', '__Host-axis-studio') } })).status, 401);
 
   const headers = { Cookie: cookie };
-  for (const [path, content] of [['/', /See work/], ['/studio', /id="composer"/], ['/review', /Run review/]]) {
+  for (const [path, content] of [['/', /Happy <em>Hacksgiving!<\/em>/], ['/studio', /id="composer"/], ['/review', /Run review/]]) {
     const response = await request(path, { headers });
     assert.equal(response.status, 200, path);
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -144,6 +145,12 @@ test('site wall protects pages and run APIs and a valid login opens the composer
     assert.doesNotMatch(html, /name="(?:password|accessCode)"/);
   }
   assert.equal((await request('/home.js', { headers })).status, 200);
+  for (const [asset, mime] of [['axis-orbits.webp', 'image/webp'], ['fly.png', 'image/png']]) {
+    const response = await request('/hacksgiving/' + asset, { headers });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), mime);
+    assert.ok((await response.arrayBuffer()).byteLength > 0);
+  }
   const sceneModule = await request('/axis-space.js', { headers });
   assert.equal(sceneModule.status, 200);
   assert.match(await sceneModule.text(), /export function createAxisSpace/);
