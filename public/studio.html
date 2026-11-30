@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#f4f7fd">
-  <meta name="description" content="Give Axis Agent a task and follow each branch of the work in Studio.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0a0c18">
+  <meta name="description" content="Run a task and follow each agent's work in Axis Agent's spatial workspace.">
   <title>Studio · Axis Agent</title>
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/studio-motion.css">
+  <link rel="stylesheet" href="/studio-axis.css">
   <script src="/studio.js" type="module"></script>
   <script src="/composer.js" type="module"></script>
 </head>
@@ -30,25 +31,9 @@
     <div class="intro">
       <div class="intro-copy">
         <h1>Studio</h1>
-        <p>Give the team a goal and follow the work as it branches.</p>
+        <p>Give the team a goal and follow every handoff in 3D.</p>
       </div>
-      <form class="composer" id="composer" aria-label="Start a run">
-        <div class="composer-draft">
-          <label for="composer-goal">What would you like to work on?</label>
-          <textarea id="composer-goal" name="goal" placeholder="Describe the task and what you want back…" maxlength="8000" rows="2" required></textarea>
-        </div>
-        <div class="composer-examples" aria-label="Example prompts">
-          <button type="button" data-draft="Read the Fly Sprites JavaScript SDK documentation. Delegate research on setup and checkpointing, then write a quick-start guide with source links.">Research an SDK</button>
-          <button type="button" data-draft="Plan a small-team workshop on documenting software decisions. Delegate the agenda and exercises, then combine them into a practical workshop plan.">Plan a workshop</button>
-          <button type="button" data-draft="Compare three approaches for keeping a small open-source project's documentation current. Return a concise recommendation and checklist.">Compare approaches</button>
-        </div>
-        <div class="composer-actions">
-          <button class="composer-submit" id="composer-submit" type="submit" disabled>Start run <span aria-hidden="true">↗</span></button>
-        </div>
-        <div class="composer-feedback">
-          <p id="composer-status" role="status" hidden></p>
-        </div>
-      </form>
+      <a class="studio-new-task" href="#composer-goal">New task <span aria-hidden="true">↓</span></a>
     </div>
 
     <section class="run-overview" aria-label="Run overview">
@@ -72,14 +57,14 @@
     <div class="workbench">
       <section class="panel graph" aria-labelledby="graph-heading">
         <div class="panel-heading">
-          <div><h2 id="graph-heading">Agent tree</h2><span id="graph-count" class="panel-context">0 agents</span></div>
-          <div class="graph-controls" aria-label="Agent tree controls">
+          <div><h2 id="graph-heading">Agent space</h2><span id="graph-count" class="panel-context">0 agents</span></div>
+          <div class="graph-controls" aria-label="Agent space controls">
             <button class="graph-replay" id="graph-replay" type="button" disabled>
               <span class="graph-replay-icon" aria-hidden="true"></span>
               <span id="graph-replay-label">Replay</span>
             </button>
             <button class="icon-button" id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
-            <button class="icon-button" id="fit" type="button" aria-label="Fit agent tree" title="Fit agent tree">Fit</button>
+            <button class="icon-button" id="fit" type="button" aria-label="Fit agents in view" title="Fit agents in view">Fit</button>
             <button class="icon-button" id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
           </div>
         </div>
@@ -90,15 +75,32 @@
           <time id="latest-time"></time>
         </button>
         <div class="graph-viewport" id="graph-viewport">
+          <div id="axis-space"></div>
+          <div id="axis-labels" aria-label="Agents in the spatial view"></div>
+          <div class="axis-views" role="group" aria-label="Camera view">
+            <button id="axis-view-iso" type="button" aria-label="Three-quarter view" aria-pressed="true">3D</button>
+            <button id="axis-view-top" type="button" aria-label="Top view" aria-pressed="false">Top</button>
+            <button id="axis-view-front" type="button" aria-label="Front view" aria-pressed="false">Front</button>
+          </div>
+          <div id="axis-action" class="axis-action" role="group" aria-label="Current action" hidden>
+            <span id="axis-action-kind"></span>
+            <strong id="axis-action-title"></strong>
+            <span id="axis-action-detail"></span>
+          </div>
+          <div class="axis-key" aria-label="Coordinates">
+            <span data-axis="x"><b>X</b> Width</span>
+            <span data-axis="y"><b>Y</b> Height</span>
+            <span data-axis="z"><b>Z</b> Depth</span>
+          </div>
           <div id="graph-empty" class="empty graph-empty">
             <div class="empty-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
             <h3>No agents yet</h3>
-            <p>Agent assignments appear here as soon as a run delegates work.</p>
+            <p>Agents appear here as soon as their work starts.</p>
           </div>
           <div id="graph-spacer" hidden>
             <div id="graph-stage">
               <svg id="graph-edges" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>
-              <div id="graph-nodes" aria-label="Agent tree"></div>
+              <div id="graph-nodes" aria-label="Agents"></div>
             </div>
           </div>
         </div>
@@ -108,22 +110,47 @@
           <span><i data-tone="waiting"></i>Queued</span>
           <span id="zoom-percent" class="zoom-percent"></span>
         </div>
+        <p id="axis-guide" class="axis-guide">
+          <span class="axis-guide-pointer">Drag to orbit · Scroll to zoom</span>
+          <span class="axis-guide-touch">Drag to orbit · Pinch to zoom</span>
+          <span class="sr-only">Focus the 3D view to orbit with the arrow keys, zoom with plus or minus, or use Home to fit every agent.</span>
+        </p>
       </section>
 
-      <aside class="panel inspector" aria-labelledby="inspector-heading">
-        <div class="panel-heading">
-          <div><h2 id="inspector-heading">Inspector</h2><span class="panel-context" id="inspector-context"></span></div>
-        </div>
-        <div class="tabs" role="tablist" aria-label="Inspector view">
-          <button id="tab-agent" role="tab" aria-selected="true" aria-controls="inspector-content" type="button" data-tab="agent">Agent</button>
-          <button id="tab-event" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="event">Event</button>
-          <button id="tab-sources" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="sources">Sources</button>
-          <button id="tab-output" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="output">Output</button>
-        </div>
-        <div id="inspector-content" class="inspector-content" role="tabpanel" aria-labelledby="tab-agent" tabindex="0">
-          <p class="empty-text">Select an agent or an event to see its details.</p>
-        </div>
-      </aside>
+      <div class="studio-sidebar">
+        <form class="composer" id="composer" aria-label="Start a run">
+          <div class="composer-draft">
+            <label for="composer-goal">What would you like to work on?</label>
+            <textarea id="composer-goal" name="goal" placeholder="Describe the task and what you want back…" maxlength="8000" rows="3" required></textarea>
+          </div>
+          <div class="composer-examples" aria-label="Example prompts">
+            <button type="button" data-draft="Read the Fly Sprites JavaScript SDK documentation. Delegate research on setup and checkpointing, then write a quick-start guide with source links.">Research an SDK</button>
+            <button type="button" data-draft="Plan a small-team workshop on documenting software decisions. Delegate the agenda and exercises, then combine them into a practical workshop plan.">Plan a workshop</button>
+            <button type="button" data-draft="Compare three approaches for keeping a small open-source project's documentation current. Return a concise recommendation and checklist.">Compare approaches</button>
+          </div>
+          <div class="composer-actions">
+            <button class="composer-submit" id="composer-submit" type="submit" disabled>Start run <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="composer-feedback">
+            <p id="composer-status" role="status" hidden></p>
+          </div>
+        </form>
+
+        <aside class="panel inspector" aria-labelledby="inspector-heading">
+          <div class="panel-heading">
+            <div><h2 id="inspector-heading">Inspector</h2><span class="panel-context" id="inspector-context"></span></div>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Inspector view">
+            <button id="tab-agent" role="tab" aria-selected="true" aria-controls="inspector-content" type="button" data-tab="agent">Agent</button>
+            <button id="tab-event" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="event">Event</button>
+            <button id="tab-sources" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="sources">Sources</button>
+            <button id="tab-output" role="tab" aria-selected="false" aria-controls="inspector-content" tabindex="-1" type="button" data-tab="output">Output</button>
+          </div>
+          <div id="inspector-content" class="inspector-content" role="tabpanel" aria-labelledby="tab-agent" tabindex="0">
+            <p class="empty-text">Select an agent or an event to see its details.</p>
+          </div>
+        </aside>
+      </div>
 
       <section class="panel activity" aria-labelledby="activity-heading">
         <div class="panel-heading activity-heading">

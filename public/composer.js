@@ -86,7 +86,12 @@ form.addEventListener('submit', async (event) => {
     }
 
     selectRun(data.id);
-    showStatus('Run started. Watch its agents below.', 'success');
+    showStatus('Run started. Follow its agents in Agent space.', 'success');
+    if (matchMedia('(max-width: 760px)').matches) {
+      document.querySelector('.graph')?.scrollIntoView({
+        block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
+    }
   } catch {
     showStatus('Could not reach Studio. Check your connection and try again.', 'error');
   } finally {

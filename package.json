@@ -11,6 +11,7 @@
     "operator": "node --env-file-if-exists=.env scripts/operator.mjs"
   },
   "dependencies": {
-    "motion": "14.14.0"
+    "motion": "14.14.0",
+    "three": "0.187.0"
   }
 }

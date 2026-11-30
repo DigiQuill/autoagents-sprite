@@ -113,6 +113,9 @@ const staticFiles = new Map(await Promise.all([
   ['/studio.js', 'studio.js', 'text/javascript; charset=utf-8'],
   ['/studio.css', 'studio.css', 'text/css; charset=utf-8'],
   ['/studio-motion.css', 'studio-motion.css', 'text/css; charset=utf-8'],
+  ['/studio-axis.css', 'studio-axis.css', 'text/css; charset=utf-8'],
+  ['/axis-space.js', 'axis-space.js', 'text/javascript; charset=utf-8'],
+  ['/axis-layout.js', 'axis-layout.js', 'text/javascript; charset=utf-8'],
   ['/composer.js', 'composer.js', 'text/javascript; charset=utf-8'],
   ['/review', 'index.html', 'text/html; charset=utf-8'],
   ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
@@ -126,6 +129,12 @@ staticFiles.set('/vendor/motion.js', {
   body: await readFile(new URL('../node_modules/motion/dist/motion.js', import.meta.url)),
   type: 'text/javascript; charset=utf-8',
 });
+for (const file of ['three.module.js', 'three.core.js']) {
+  staticFiles.set('/vendor/' + file, {
+    body: await readFile(new URL('../node_modules/three/build/' + file, import.meta.url)),
+    type: 'text/javascript; charset=utf-8',
+  });
+}
 const unlockTemplate = await readFile(new URL('../public/unlock.html', import.meta.url), 'utf8');
 const unlockStyle = await readFile(new URL('../public/unlock.css', import.meta.url));
 

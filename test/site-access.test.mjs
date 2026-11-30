@@ -101,6 +101,7 @@ test('site wall protects pages and run APIs and a valid login opens the composer
     assert.match(response.headers.get('content-type'), /^application\/json/);
   }
   assert.equal((await request('/home.js')).status, 404);
+  assert.equal((await request('/axis-space.js')).status, 404);
   assert.equal((await request('/unlock.css')).status, 200);
   assert.equal((await compose(request, { goal: 'Try legacy authentication', accessCode: password })).status, 401);
 
@@ -140,6 +141,9 @@ test('site wall protects pages and run APIs and a valid login opens the composer
     assert.doesNotMatch(html, /name="(?:password|accessCode)"/);
   }
   assert.equal((await request('/home.js', { headers })).status, 200);
+  const sceneModule = await request('/axis-space.js', { headers });
+  assert.equal(sceneModule.status, 200);
+  assert.match(await sceneModule.text(), /export function createAxisSpace/);
   assert.equal((await request('/api/review', { headers })).status, 200);
   const stream = await request('/api/studio/events', { headers });
   assert.equal(stream.status, 200);
