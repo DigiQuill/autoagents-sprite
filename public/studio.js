@@ -37,6 +37,7 @@ let motionAnimate;
 let motionSpring;
 let streamSnapshotCount = 0;
 let notifiedRun;
+let submittedRunId = null;
 let replyRun;
 let replySignature;
 let announcedReply;
@@ -229,7 +230,12 @@ function applySnapshot(snapshot) {
   }
   for (const key of authoritative) state.pending.delete(key);
   state.events = ordered([...snapshotEvents, ...[...state.pending].map(([key, event]) => ({ key, event }))]);
-  if (same && state.cursor === null) {
+  if (next && submittedRunId === next.id) {
+    // The first private snapshot can already contain launches that occurred before the stream opened.
+    state.signals.push(...state.events.filter(({ event }) => event.type === 'node.delegated' ||
+      (event.type === 'node.created' && event.data?.node?.parentId)));
+    submittedRunId = null;
+  } else if (same && state.cursor === null) {
     state.signals.push(...state.events.filter(({ key }) => !known.has(key)));
   }
   queuePaint();
@@ -1280,6 +1286,7 @@ window.addEventListener(watchKey, (event) => {
   if (id !== null && (typeof id !== 'string' || !runIdPattern.test(id))) return;
   if (watchedRunId === id) return;
   watchedRunId = id;
+  submittedRunId = id;
   notifiedRun = null;
   try {
     if (id) sessionStorage.setItem(watchKey, id);

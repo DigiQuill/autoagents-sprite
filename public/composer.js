@@ -1,4 +1,5 @@
 import { createStudioVoice } from './studio-voice.js';
+import { studioExamples } from './studio-examples.js';
 
 const form = document.querySelector('#composer');
 const goal = document.querySelector('#composer-goal');
@@ -233,9 +234,9 @@ form.addEventListener('drop', (event) => {
   addFiles(event.dataTransfer.files);
 });
 
-for (const example of document.querySelectorAll('[data-draft]')) {
+for (const example of document.querySelectorAll('[data-example]')) {
   example.addEventListener('click', () => {
-    goal.value = example.dataset.draft;
+    goal.value = studioExamples[example.dataset.example].goal;
     fitDraft();
     goal.focus();
     goal.setSelectionRange(goal.value.length, goal.value.length);

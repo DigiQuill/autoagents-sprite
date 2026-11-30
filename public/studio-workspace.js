@@ -83,7 +83,7 @@ for (const trigger of triggers) {
 for (const close of workspace.querySelectorAll('[data-workspace-close]')) {
   close.addEventListener('click', () => closePanel(true));
 }
-for (const example of workspace.querySelectorAll('[data-draft]')) {
+for (const example of workspace.querySelectorAll('[data-example]')) {
   example.addEventListener('click', () => closePanel());
 }
 

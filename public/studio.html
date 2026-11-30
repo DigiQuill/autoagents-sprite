@@ -42,6 +42,7 @@
           </div>
           <h2>Your agent space</h2>
           <p>Give Axis a task and watch the team take shape.</p>
+          <button class="studio-empty-example axis-island" type="button" data-workspace-panel="studio-help" aria-controls="studio-help" aria-expanded="false">Try an example</button>
         </div>
         <div id="graph-spacer" hidden>
           <div id="graph-stage">
@@ -150,10 +151,11 @@
           <span><i data-tone="waiting"></i>Queued</span>
         </div>
         <h3>Try a prompt</h3>
+        <p class="studio-example-intro">Each example sends two specialists to work in the agent space.</p>
         <div class="composer-examples" aria-label="Example prompts">
-          <button type="button" data-draft="Read the Fly Sprites JavaScript SDK documentation. Delegate research on setup and checkpointing, then write a quick-start guide with source links.">Research an SDK</button>
-          <button type="button" data-draft="Plan a small-team workshop on documenting software decisions. Delegate the agenda and exercises, then combine them into a practical workshop plan.">Plan a workshop</button>
-          <button type="button" data-draft="Compare three approaches for keeping a small open-source project's documentation current. Return a concise recommendation and checklist.">Compare approaches</button>
+          <button type="button" data-example="sdk">Research an SDK</button>
+          <button type="button" data-example="workshop">Plan a workshop</button>
+          <button type="button" data-example="documentation">Compare approaches</button>
         </div>
         <a class="studio-help-review axis-icon-button" href="/review" data-icon="review"><span>Run review</span></a>
       </div>

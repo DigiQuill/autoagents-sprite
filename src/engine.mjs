@@ -171,10 +171,15 @@ function instructions(node, limits, toolList, requestedFiles, attachments) {
 }
 
 export async function runAgent({ goal, complete, tools = {}, onEvent = () => {}, limits, signal,
-  requestedFile, requestedFiles = requestedFile ? [requestedFile] : [], attachments = [], conversation = [] }) {
+  requestedFile, requestedFiles = requestedFile ? [requestedFile] : [], attachments = [], conversation = [], requiredRootTasks }) {
   const objective = requiredText(goal, 8_000, 'Goal');
   if (typeof complete !== 'function') throw new TypeError('A model completion function is required');
   const config = getLimits(limits);
+  const initialTasks = requiredRootTasks === undefined ? []
+    : asDecision({ action: 'delegate', tasks: requiredRootTasks }, config.maxChildren).tasks;
+  if (initialTasks.length && (!config.maxDepth || initialTasks.length + Math.max(1, config.minCompletedDepth) > config.maxNodes)) {
+    throw new RangeError('Required root tasks exceed the configured delegation capacity');
+  }
   const timer = AbortSignal.timeout(config.timeoutMs);
   const runSignal = signal ? AbortSignal.any([signal, timer]) : timer;
   const schedule = createScheduler(config.maxConcurrency);
@@ -313,15 +318,24 @@ export async function runAgent({ goal, complete, tools = {}, onEvent = () => {},
 
   async function execute(node) {
     const priorTurns = node.parentId ? [] : conversation;
+    const startsWithDelegation = !node.parentId && initialTasks.length > 0;
+    const guidance = [
+      instructions(node, config, toolList, requestedFiles, attachments),
+      ...(priorTurns.length ? ['Earlier conversation is context for the latest assignment. Carry forward relevant facts and complete the latest request.'] : []),
+      ...(startsWithDelegation ? [
+        'Your preassigned specialists have already attempted their assignments. Use the scheduler outcomes to combine the completed findings into one answer.',
+        'Recover only missing or failed parts with a narrower assignment or an available tool. Once the findings cover the goal, finish the answer.',
+      ] : []),
+    ].join('\n');
     const messages = [
-      { role: 'system', content: instructions(node, config, toolList, requestedFiles, attachments) +
-        (priorTurns.length ? '\nEarlier conversation is context for the latest assignment. Carry forward relevant facts and complete the latest request.' : '') },
+      { role: 'system', content: guidance },
       ...priorTurns,
       { role: 'user', content: node.assignment },
     ];
     try {
       runSignal.throwIfAborted();
       await setState(node, 'running', { startedAt: new Date().toISOString() });
+      if (startsWithDelegation) await delegate(node, initialTasks, messages);
       for (let turn = 1; turn <= config.maxTurns; turn += 1) {
         const requireDelegation = completedDepth(node) < node.requiredDepth;
         await emit('model.queued', node, { turn });

@@ -85,6 +85,78 @@ test('requires the requested completed depth before accepting a result', async (
   }), /turn limit/);
 });
 
+test('dispatches trusted root assignments to two real specialists before the model can finish', async () => {
+  const tasks = [
+    { title: 'Agenda', assignment: 'Design the workshop schedule.' },
+    { title: 'Exercises', assignment: 'Design two hands-on exercises.' },
+  ];
+  const events = [];
+  const calls = [];
+  let activeSpecialists = 0;
+  let peakSpecialists = 0;
+  const output = await runAgent({
+    goal: 'Combine a workshop schedule and exercises.', requiredRootTasks: tasks,
+    async complete({ role, messages, signal }) {
+      calls.push(role);
+      if (role === 'coordinator') {
+        assert.match(messages.at(-1).content, /The schedule includes breaks/);
+        assert.match(messages.at(-1).content, /Two exercises include instructions/);
+        return finished('Combined the independent workshop pieces.');
+      }
+      activeSpecialists += 1;
+      peakSpecialists = Math.max(peakSpecialists, activeSpecialists);
+      await delay(10, null, { signal });
+      activeSpecialists -= 1;
+      return finished(messages[1].content === tasks[0].assignment
+        ? 'The schedule includes breaks.' : 'Two exercises include instructions.');
+    },
+    onEvent: (event) => events.push(event),
+  });
+  assert.deepEqual(calls, ['specialist', 'specialist', 'coordinator']);
+  assert.equal(peakSpecialists, 2);
+  assert.equal(output.result.summary, 'Combined the independent workshop pieces.');
+  const [root, ...children] = output.nodes;
+  assert.deepEqual(children.map(({ title }) => title), ['Agenda', 'Exercises']);
+  assert.ok(children.every((child) => child.parentId === root.id && child.status === 'completed'));
+  const dispatch = events.find(({ type }) => type === 'node.delegated');
+  assert.equal(dispatch.nodeId, root.id);
+  assert.deepEqual(dispatch.data.childIds, children.map(({ id }) => id));
+  assert.equal(events.filter(({ type }) => type === 'node.created').length, 3);
+
+  await assert.rejects(runAgent({
+    goal: 'Require more work than the scheduler can accept.', requiredRootTasks: tasks,
+    limits: { maxNodes: 2 }, complete: () => assert.fail('Model started without sufficient delegation capacity.'),
+  }), /Required root tasks exceed/);
+});
+
+test('lets the coordinator recover one failed preassigned branch without replaying the successful branch', async () => {
+  const tasks = delegate('Review agenda', 'Propose exercises').tasks;
+  const output = await runAgent({
+    goal: 'Combine an agenda and exercises.', requiredRootTasks: tasks,
+    complete({ role, messages, canDelegate }) {
+      const assignment = messages[1].content;
+      if (role === 'specialist') {
+        if (assignment === 'Review agenda') return finished('The agenda has an introduction and a work block.');
+        if (assignment === 'Propose exercises') throw new Error('The exercises could not be generated.');
+        return finished('The group practices updating one decision record.');
+      }
+      assert.equal(canDelegate, true);
+      assert.match(messages[0].content, /Recover only missing or failed parts/);
+      if (messages.length === 3) {
+        assert.match(messages.at(-1).content, /The agenda has an introduction/);
+        assert.match(messages.at(-1).content, /The exercises could not be generated/);
+        return delegate('Propose one brief exercise');
+      }
+      assert.match(messages.at(-1).content, /practices updating one decision record/);
+      return finished('Combined the agenda with the replacement exercise.');
+    },
+  });
+  assert.equal(output.result.summary, 'Combined the agenda with the replacement exercise.');
+  assert.deepEqual(output.nodes.slice(1).map(({ title, status }) => [title, status]), [
+    ['Review agenda', 'completed'], ['Propose exercises', 'failed'], ['Propose one brief exercise', 'completed'],
+  ]);
+});
+
 test('accepts a usable finish decision with a blank optional artifact', async () => {
   const settled = await runAgent({
     goal: 'Return the supplied identifier',

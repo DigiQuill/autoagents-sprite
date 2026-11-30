@@ -12,6 +12,7 @@ import test from 'node:test';
 import worker from '../deploy/cloudflare/worker.mjs';
 import { renderOutput } from '../src/document-output.mjs';
 import { prepareAttachments } from '../src/attachments.mjs';
+import { studioExamples } from '../public/studio-examples.js';
 import sharp from 'sharp';
 
 const password = 'test-axis-demo+password!';
@@ -170,6 +171,32 @@ async function waitForRun(request, id, headers) {
   }
   assert.fail('Studio run did not reach a terminal state');
 }
+
+test('Workspace Guide examples launch two specialists through Studio', { timeout: 14_000 }, async t => {
+  const request = await startServer(t);
+  const unlocked = await login(request, password, '/studio');
+  const cookie = unlocked.headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie };
+  for (const example of Object.values(studioExamples)) {
+    const started = await compose(request, { goal: example.goal }, cookie);
+    assert.equal(started.status, 202);
+    const { id } = await started.json();
+    const run = await waitForRun(request, id, headers);
+    assert.equal(run.status, 'completed');
+    const master = run.nodes.find(node => !node.parentId);
+    const specialists = run.nodes.filter(node => node.parentId === master.id);
+    assert.deepEqual(specialists.map(node => node.title), example.tasks.map(task => task.title));
+    assert.ok(specialists.every(node => node.status === 'completed'));
+    const launch = run.events.find(event => event.type === 'node.delegated' && event.nodeId === master.id);
+    assert.deepEqual(launch.data.childIds, specialists.map(node => node.id));
+  }
+  const edited = await compose(request, { goal: studioExamples.workshop.goal + ' Do not delegate.' }, cookie);
+  assert.equal(edited.status, 202);
+  const { id } = await edited.json();
+  const direct = await waitForRun(request, id, headers);
+  assert.equal(direct.status, 'completed');
+  assert.equal(direct.nodes.length, 1);
+});
 
 function assertBranding(html, mark) {
   assert.match(html, new RegExp('src="/brand/' + mark + '\\.png"'));

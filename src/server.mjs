@@ -15,6 +15,7 @@ import { artifactType, listRunArtifacts, maxUploadBodyBytes, readArtifact, readI
 import { prohibitsDelegation, prohibitsTools, requestedOutputs } from './requested-outputs.mjs';
 import { createStudioVoice } from './voice.mjs';
 import { createVoiceRelay, speakableRun, voiceCompletion, voiceRelayPath, voiceRunAnswer, voiceUserMessage } from './voice-relay.mjs';
+import { studioExamples } from '../public/studio-examples.js';
 
 const dataDir = resolve(process.env.DATA_DIR || './data');
 const port = Number(process.env.PORT || 8080);
@@ -39,6 +40,7 @@ const pagePaths = new Set(['/', '/studio', '/studio/', '/review', '/review/', '/
 const demoDirectory = join(dataDir, 'demo');
 const demoRecordings = [1, 2, 3].map(number => ({ filename: `recording-${number}.mp4`, title: `Recording ${number}` }));
 const demoMedia = new Map(demoRecordings.map(({ filename }) => ['/demo-media/' + filename, join(demoDirectory, filename)]));
+const exampleTasks = new Map(Object.values(studioExamples).map(({ goal, tasks }) => [goal, tasks]));
 const limits = {
   maxDepth: Number(process.env.MAX_DEPTH || 3),
   minCompletedDepth: Number(process.env.MIN_COMPLETED_DEPTH || 0),
@@ -145,6 +147,7 @@ const staticFiles = new Map(await Promise.all([
   ['/demo.css', 'demo.css', 'text/css; charset=utf-8'],
   ['/demo.js', 'demo.js', 'text/javascript; charset=utf-8'],
   ['/studio', 'studio.html', 'text/html; charset=utf-8'],
+  ['/studio-examples.js', 'studio-examples.js', 'text/javascript; charset=utf-8'],
   ['/studio.js', 'studio.js', 'text/javascript; charset=utf-8'],
   ['/studio.css', 'studio.css', 'text/css; charset=utf-8'],
   ['/studio-workspace.css', 'studio-workspace.css', 'text/css; charset=utf-8'],
@@ -239,6 +242,7 @@ async function execute(run, attachments) {
       goal: run.goal,
       complete: provider.complete,
       tools: run.deliverable ? { github_read: tools.github_read } : tools,
+      requiredRootTasks: run.studioSession ? exampleTasks.get(run.goal) : undefined,
       limits: run.studioSession ? {
         ...limits, minCompletedDepth: 0,
         ...(prohibitsDelegation(run.goal) && { maxDepth: 0 }),
