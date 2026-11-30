@@ -30,6 +30,7 @@ const decisionVariants = [
 ];
 
 const transientOllamaStatuses = new Set([408, 429, 500, 502, 503, 504]);
+const ollamaOrigin = 'http://127.0.0.1:11434';
 
 async function requestOllama(options) {
   let failure;
@@ -38,7 +39,7 @@ async function requestOllama(options) {
     options.signal?.throwIfAborted();
     let response;
     try {
-      response = await fetch('http://127.0.0.1:11434/api/chat', options);
+      response = await fetch(ollamaOrigin + '/api/chat', options);
     } catch (error) {
       options.signal?.throwIfAborted();
       if (!(error instanceof TypeError)) throw error;
@@ -99,9 +100,19 @@ export function createProvider(env = process.env) {
   }
   if (backend === 'ollama') {
     if (!env.MODEL_ID) throw new Error('Set MODEL_ID to the installed Ollama model.');
+    const installedName = /:[^/]+$/.test(env.MODEL_ID) ? env.MODEL_ID : env.MODEL_ID + ':latest';
     return {
       name: 'Ollama/' + env.MODEL_ID,
       visualInput: true,
+      async ready() {
+        const response = await fetch(ollamaOrigin + '/api/tags', { signal: AbortSignal.timeout(2500) });
+        if (!response.ok) {
+          await response.body?.cancel();
+          return false;
+        }
+        const { models } = await response.json();
+        return Array.isArray(models) && models.some(model => model?.name === installedName);
+      },
       async complete({ messages, signal, requiredAction, canDelegate = true, fileWork, toolSchemas = [] }) {
         const toolVariants = toolSchemas.map(({ name, input }) => ({
           properties: { action: { const: 'tool' }, name: { const: name }, input },

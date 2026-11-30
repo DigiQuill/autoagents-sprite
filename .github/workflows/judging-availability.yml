@@ -1,0 +1,36 @@
+name: Axis Agent availability
+
+on:
+  workflow_dispatch:
+  schedule:
+    # UTC. The judging window ends at midnight Central after December 2.
+    - cron: '7,37 * 30 11 *'
+    - cron: '7,37 * 1,2 12 *'
+    - cron: '7,37 0-5 3 12 *'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check the monitoring window
+        id: window
+        shell: bash
+        run: |
+          now=$(date -u +%FT%TZ)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ||
+                ( "$now" > 2026-11-30T00:00:00Z && "$now" < 2026-12-03T06:00:00Z ) ]]; then
+            echo 'active=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Scheduled monitoring window is closed. Manual checks remain available.'
+          fi
+      - if: steps.window.outputs.active == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - if: steps.window.outputs.active == 'true'
+        name: Check public entry points and Sprite readiness
+        run: node deploy/smoke.mjs

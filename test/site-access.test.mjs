@@ -87,6 +87,23 @@ function login(request, attemptedPassword, returnTo = '/', headers = {}) {
   });
 }
 
+test('readiness verifies installed Ollama model without inference or a site session', async t => {
+  for (const [modelName, expectedStatus, expectedPayload] of [
+    ['test-model:latest', 200, 'ready'],
+    ['a-different-model:latest', 503, 'not ready'],
+  ]) {
+    const request = await startServer(t, `globalThis.fetch = async (url) => {
+      if (url !== 'http://127.0.0.1:11434/api/tags') throw new Error('Unexpected inference request');
+      return Response.json({ models: [{ name: '${modelName}' }] });
+    };`);
+    const response = await request('/readyz');
+    assert.equal(response.status, expectedStatus);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { status: expectedPayload });
+    assert.equal((await request('/health')).status, 200);
+  }
+});
+
 function compose(request, body, cookie) {
   return request('/api/studio/compose', {
     method: 'POST',

@@ -78,13 +78,17 @@ npm run operator -- publish RUN_ID
 
 The [homepage](https://axisagent.cc/) shows the featured run. [Studio](https://axisagent.cc/studio) opens with an empty workspace in a new browser session, then streams the visitor’s own run. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. All three pages and the event stream are served by the same Sprite. The browser handles animation locally.
 
-Cloudflare routes `axisagent.cc` to the Sprite’s HTTPS service. The Worker forwards pages, event streams, composer requests, and the explicit voice routes. `www.axisagent.cc` redirects to the same path on the apex. Deploy changes to this edge routing from `deploy/cloudflare` with the Cloudflare CLI.
+Cloudflare’s [Single Redirect rule](deploy/cloudflare/direct-sprite-redirect.json) forwards browser entry pages on `axisagent.cc` and `www.axisagent.cc` to the same path and query on the [Sprite’s HTTPS address](https://mcp-autoagents-hacksgiving-b4yjd.sprites.app/). The rule works on Cloudflare Free and executes before the Worker. The password gate, agent service, Ollama model, application files, SQLite journal, uploads, downloads, and live events all run on the Sprite. If Cloudflare DNS or the edge is unavailable, open the Sprite address directly. Existing branded-host sign-ins require one fresh unlock on the Sprite hostname because session cookies are host-scoped.
+
+The Cloudflare Worker deployment remains available for rollback and legacy requests. To roll back the entry routing, disable the `axis_sprite_continuity` rule in the zone’s `http_request_dynamic_redirect` entry point ruleset. With the Cloudflare CLI, use `cf rulesets entrypoint get` to identify the rule and `cf rulesets rules update` with the full rule body and `enabled` set to `false`. To deploy changes to the standby Worker, use the Cloudflare CLI.
 
 ```sh
 cd deploy/cloudflare
 node prepare.mjs
 cf deploy --prebuilt --zone axisagent.cc
 ```
+
+Run `node deploy/smoke.mjs` to verify both entry domains, TLS, the direct password gate, and Sprite health and readiness. The [availability workflow](.github/workflows/judging-availability.yml) runs the same checks from GitHub through December 2, 2026 Central time and supports manual dispatch. Readiness verifies the SQLite schema is queryable and, for Ollama, the configured model is installed. The health check does not spend model tokens or use a connector. The Sprite wakes on request and renews a native task hold while an agent run is active.
 
 To request a deterministic Markdown deliverable after the agents finish gathering sources, pass a JSON file as the second argument to `start`. Specify `name`, a repository-relative Markdown `path`, exact second-level `headings`, and the literal `requiredText` strings to check. The engine reads through the GitHub connector, then the runtime assembles and checks the file and records each tool receipt.
 
@@ -104,7 +108,7 @@ Set `AXIS_SITE_PASSWORD` to a separate password of 20 to 256 characters in the S
 
 The microphone opens a private ElevenLabs conversation. Spoken requests enter the same Axis composer as written requests, and completed run summaries come back as speech. Follow-up turns carry recent context for the current voice session.
 
-Grant the selected Sprite access to the native ElevenLabs connector and set `ELEVENLABS_AGENT_ID` to a private ElevenAgents relay. Set the relay’s custom model API type to Chat Completions and its base URL to `https://axisagent.cc/api/studio/voice/relay/v1`. ElevenLabs appends `/chat/completions`. Allow client custom LLM extra parameters and disable backup models. The Sprite issues short-lived conversation credentials and authorizes reply playback against the owning Studio run. Axis uses its configured inference backend for the task.
+Grant the selected Sprite access to the native ElevenLabs connector and set `ELEVENLABS_AGENT_ID` to a private ElevenAgents relay. Set the relay’s custom model API type to Chat Completions and its base URL to `https://mcp-autoagents-hacksgiving-b4yjd.sprites.app/api/studio/voice/relay/v1`. ElevenLabs appends `/chat/completions`. Allow client custom LLM extra parameters and disable backup models. The Sprite issues short-lived conversation credentials and authorizes reply playback against the owning Studio run. Axis uses its configured inference backend for the task.
 
 ### Files in Studio
 

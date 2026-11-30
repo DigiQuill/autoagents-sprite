@@ -56,6 +56,7 @@ database.exec(`
 const saveRun = database.prepare('INSERT INTO runs VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload');
 const findRun = database.prepare('SELECT payload FROM runs WHERE id = ?');
 const getReview = database.prepare('SELECT payload FROM review WHERE id = 1');
+const checkStorage = database.prepare('SELECT id FROM review WHERE id = 1');
 const saveReview = database.prepare('INSERT INTO review VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload');
 const getStudioRun = database.prepare(`
   SELECT payload FROM runs WHERE json_extract(payload, '$.studioVisible') = 1
@@ -550,6 +551,16 @@ async function serve(req, res, allowOperator) {
     const method = req.method;
     const read = method === 'GET' || method === 'HEAD';
     if (read && path === '/health') return json(res, 200, { status: 'ok' });
+    if (read && path === '/readyz') {
+      let ready;
+      try {
+        checkStorage.get();
+        ready = !provider.ready || await provider.ready();
+      } catch {
+        ready = false;
+      }
+      return json(res, ready ? 200 : 503, { status: ready ? 'ready' : 'not ready' });
+    }
     if (path === voiceRelayPath && method === 'POST') return await serveVoice(req, res, path);
     const operatorRoute = allowOperator && path.startsWith('/api/runs');
     const session = siteSessions.read(req.headers.cookie);
