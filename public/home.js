@@ -237,7 +237,10 @@ function layout() {
     for (const [index, node] of layer.entries()) {
       const column = Math.min(225, width / layer.length);
       const parent = points.get(node.parentId);
-      const x = layer.length === 1 && parent ? parent.targetX : width / 2 + column * (index - (layer.length - 1) / 2);
+      const labelWidth = Math.min(178, column - 14);
+      const center = layer.length === 1 && parent ? parent.targetX : width / 2 + column * (index - (layer.length - 1) / 2);
+      const side = labelWidth / 2 + 6;
+      const x = Math.max(side, Math.min(width - side, center));
       const y = top + level * spacing;
       const existing = previous.get(node.id);
       const elements = existing || createLabel();
@@ -257,7 +260,7 @@ function layout() {
         bornAt: existing?.bornAt ?? (moving ? now + index * 100 : -1000),
       };
       point.label.dataset.level = String(level);
-      point.label.style.setProperty("--node-width", Math.min(178, column - 14) + "px");
+      point.label.style.setProperty("--node-width", labelWidth + "px");
       updateLabel(point);
       points.set(node.id, point);
     }
