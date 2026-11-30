@@ -24,8 +24,11 @@ function splitOutsideQuotes(input, separator) {
 
 export function requestedOutputs(goal) {
   const names = new Set();
+  const literals = [...goal.matchAll(quoted)];
   for (const match of goal.matchAll(outputs)) {
     if (!artifactType(match[1])) continue;
+    if (literals.some(literal => match.index > literal.index && match.index < literal.index + literal[0].length)) continue;
+    if (/\b(?:do\s+not|don['’]t|never|avoid|without)\s*$/i.test(goal.slice(0, match.index))) continue;
     names.add(match[1]);
     let after = goal.slice(match.index + match[0].length);
     let next;
@@ -37,7 +40,8 @@ export function requestedOutputs(goal) {
 
   const files = [...names].slice(0, 8).map(name => ({ name, verify: false }));
   const clauses = splitOutsideQuotes(goal, /(?<=[.!?])\s+|[\n;]/);
-  const checks = clauses.flatMap(clause => splitOutsideQuotes(clause, /\b(?:verify|check|confirm)\s+/).slice(1));
+  const checks = clauses.flatMap(clause => splitOutsideQuotes(clause,
+    /(?<!do not )(?<!don't )(?<!don’t )(?<!never )\b(?:verify|check|confirm)\s+/).slice(1));
   for (const check of checks) {
     const expected = check.match(condition);
     const subject = expected ? check.slice(0, expected.index) : check;

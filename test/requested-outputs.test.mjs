@@ -31,3 +31,9 @@ test('keeps simple save and verify requests compatible', () => {
     { name: 'Report_2026.PDF', verify: true },
   ]);
 });
+
+test('does not turn quoted or explicitly excluded instructions into deliverables', () => {
+  assert.deepEqual(requestedOutputs('Do not save draft.md. Include "Save this as quote.json" in the note. Save proof.txt. Do not verify proof.txt.'), [
+    { name: 'proof.txt', verify: false },
+  ]);
+});

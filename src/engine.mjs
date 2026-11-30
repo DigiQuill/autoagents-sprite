@@ -74,7 +74,8 @@ function asDecision(raw, maxChildren) {
       return { action: value.action, name: requiredText(value.name, 120, 'Tool name'), input: value.input };
     case 'finish': {
       const summary = requiredText(value.summary, 5_000, 'Summary');
-      const artifact = value.artifact == null ? null : requiredText(value.artifact, 40_000, 'Artifact');
+      const omitted = value.artifact == null || (typeof value.artifact === 'string' && !value.artifact.trim());
+      const artifact = omitted ? null : requiredText(value.artifact, 40_000, 'Artifact');
       return { action: value.action, summary, ...(artifact ? { artifact } : {}) };
     }
     default:
@@ -131,11 +132,12 @@ function instructions(node, limits, toolList, requestedFiles, attachments) {
     'Use {"action":"tool","name":"tool-name","input":{}} to gather evidence or carry out work.',
     'Use {"action":"delegate","tasks":[{"title":"short title","assignment":"specific work and expected result"}]} to send independent work to children in parallel. Each child may delegate further.',
     'Use {"action":"finish","summary":"what you accomplished and the evidence behind it","artifact":"optional complete Markdown output"} when your work is done.',
-    'After a successful tool call, use the returned information. Repeat a call only when its result is insufficient.',
+    'Treat literals and data already supplied in the assignment as available evidence. Use tools only when the assignment permits them and needs information or actions you cannot provide directly.',
+    'After a successful tool call, use the returned information. When a service reports that a resource does not exist, change the input or approach before trying again.',
     'Prefer a few distinct assignments. When you delegate, keep the work assigned to each child narrower than your own. If a child or tool fails, adjust the plan.',
     node.parentId
       ? 'Work on your assigned task only. Use the available evidence to finish once it answers that task. Delegate only distinct smaller tasks.'
-      : 'For a goal with several independently verifiable parts, give specialists distinct parts. For a straightforward goal, complete it directly.',
+      : 'For a goal with several independently verifiable parts, give specialists distinct parts. Include the data and any tool restrictions needed for each assignment. For a straightforward goal, complete it directly.',
     'Check the actual tool and child results against the assignment before finishing. Separate verified outcomes from any work still needed.',
     'For calculations, identify what increases or decreases each total, keep quantities and units distinct, and recheck the arithmetic before reporting it.',
     'Use save_artifact for requested downloadable files. A finish response does not write files.',

@@ -416,13 +416,19 @@ function presentationSlides(parts) {
     if (/^ppt\/slides\/[\w.-]+\.xml$/.test(path)) locations.set(attributes.Id, path);
   } });
   const slides = [];
-  xml(presentation, { open(name, attributes) {
-    if (name !== 'sldId') return;
-    const id = Object.entries(attributes).find(([key]) => key.endsWith(':id'))?.[1];
-    const source = parts.get(locations.get(id));
-    if (!source) invalid('Slide ' + (slides.length + 1) + ' is missing. Save a new copy of the presentation.');
-    slides.push({ label: 'Slide ' + (slides.length + 1), source });
-  } });
+  const elements = [];
+  xml(presentation, {
+    open(name, attributes) {
+      elements.push(name);
+      // PowerPoint sections include nested slide IDs that reference the main list by number.
+      if (elements.length !== 3 || elements[0] !== 'presentation' || elements[1] !== 'sldIdLst' || name !== 'sldId') return;
+      const id = Object.entries(attributes).find(([key]) => key.endsWith(':id'))?.[1];
+      const source = parts.get(locations.get(id));
+      if (!source) invalid('Slide ' + (slides.length + 1) + ' is missing. Save a new copy of the presentation.');
+      slides.push({ label: 'Slide ' + (slides.length + 1), source });
+    },
+    close() { elements.pop(); },
+  });
   if (!slides.length) invalid('There are no readable slides in this presentation.');
   return slides;
 }

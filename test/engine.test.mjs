@@ -85,6 +85,15 @@ test('requires the requested completed depth before accepting a result', async (
   }), /turn limit/);
 });
 
+test('accepts a usable finish decision with a blank optional artifact', async () => {
+  const settled = await runAgent({
+    goal: 'Return the supplied identifier',
+    limits: { maxTurns: 1 },
+    complete: () => finished('The identifier is VIOLET-83.', '   '),
+  });
+  assert.deepEqual(settled.result, { summary: 'The identifier is VIOLET-83.' });
+});
+
 test('denies excess delegation and unknown tools without calling them', async () => {
   const decisions = [
     delegate('This child is outside the limit'),

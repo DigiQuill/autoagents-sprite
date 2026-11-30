@@ -81,7 +81,7 @@ test('normalizes photos for the model and preserves quoted delimiters and empty 
   assert.match(table.sections[0].text, /with\\tseparator/);
 });
 
-test('PowerPoint upload reads slides in presentation order and ignores unreferenced parts', async () => {
+test('PowerPoint upload reads the main slide order and ignores section metadata and unreferenced parts', async () => {
   const bytes = await readFile(new URL('./fixtures/reordered-slides.pptx', import.meta.url));
   const [presentation] = await prepareAttachments([upload('agenda.pptx', bytes)]);
   assert.deepEqual(presentation.sections, [
