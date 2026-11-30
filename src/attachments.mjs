@@ -10,6 +10,9 @@ export const attachmentLimits = { count: 4, bytes: 5 * 1024 * 1024 };
 
 const sectionSize = 2800;
 const textLimit = 180_000;
+const tableRowsLimit = 5_000;
+const tableColumnsLimit = 128;
+const tableCellsLimit = 100_000;
 const pageLimit = 100;
 const scannedPageLimit = 10;
 const maxPixels = 24_000_000;
@@ -298,6 +301,9 @@ function collectSharedStrings(source = '') {
 function sheetText(source, strings, budget, dates) {
   const rows = [];
   const preview = [];
+  let tableRows = [];
+  let tableCells = [];
+  let tableCellCount = 0;
   let cells = [];
   let previewCells = [];
   let cell;
@@ -323,6 +329,13 @@ function sheetText(source, strings, budget, dates) {
           budget.total += displayed.length + 4;
           checkTextLimit(budget.total);
           cells.push(displayed);
+          if (tableRows) {
+            const column = /^[A-Z]{1,3}(?=\d+$)/i.exec(cell.name || '')?.[0];
+            const index = column ? [...column.toUpperCase()].reduce((result, letter) =>
+              result * 26 + letter.charCodeAt(0) - 64, 0) - 1 : tableCells.length;
+            if (index >= tableColumnsLimit) tableRows = null;
+            else tableCells[index] = data || '=' + f;
+          }
           if (preview.length < 9) {
             const column = /^[A-Z]+/.exec(cell.name || '')?.[0];
             const index = column ? [...column].reduce((result, letter) => result * 26 + letter.charCodeAt(0) - 64, 0) - 1
@@ -336,13 +349,20 @@ function sheetText(source, strings, budget, dates) {
         if (cells.length) {
           rows.push('Row ' + row + ': ' + cells.join(' | '));
           if (preview.length < 9) preview.push(Array.from(previewCells, value => value ?? ''));
+          if (tableRows) {
+            tableCellCount += tableCells.length;
+            if (tableRows.length >= tableRowsLimit || budget.tableCells + tableCellCount > tableCellsLimit) tableRows = null;
+            else tableRows.push(tableCells);
+          }
         }
         cells = [];
         previewCells = [];
+        tableCells = [];
       }
     },
   });
-  return { text: rows.join('\n'), preview };
+  if (tableRows) budget.tableCells += tableCellCount;
+  return { text: rows.join('\n'), preview, tableRows };
 }
 
 function excelDate(raw, date1904) {
@@ -450,7 +470,8 @@ function wordSections(parts) {
 async function officeInput(buffer, extension) {
   const parts = await readOffice(buffer, extension);
   const sections = [];
-  const budget = { total: 0 };
+  const tables = [];
+  const budget = { total: 0, tableCells: 0 };
   let preview;
   if (extension === 'xlsx') {
     const strings = collectSharedStrings(parts.get('xl/sharedStrings.xml'));
@@ -462,6 +483,7 @@ async function officeInput(buffer, extension) {
       const sheet = sheetText(source, strings, budget, dates);
       const label = 'Sheet: ' + name;
       sections.push(...chunks(label, sheet.text || 'This worksheet is empty.'));
+      tables.push({ name, rows: sheet.tableRows });
       if (!preview && sheet.preview.length) preview = { kind: 'table', title: name, rows: sheet.preview };
     }
   } else {
@@ -475,7 +497,7 @@ async function officeInput(buffer, extension) {
     if (!sections.length) invalid('This document contains no readable text.');
     preview = { kind: 'text', text: sections.map(section => section.text).join('\n\n').slice(0, 3200) };
   }
-  return { sections, ...(preview ? { preview } : {}) };
+  return { sections, ...(preview ? { preview } : {}), ...(tables.length && { tables }) };
 }
 
 function textInput(buffer, extension) {
@@ -489,6 +511,7 @@ function textInput(buffer, extension) {
     }
   }
   let preview;
+  let tableRows;
   if (extension === 'csv' || extension === 'tsv') {
     let rows;
     try {
@@ -498,12 +521,16 @@ function textInput(buffer, extension) {
       invalid('This table has an invalid field. Export a new CSV or TSV.');
     }
     preview = { kind: 'table', title: 'Table', rows: rows.slice(0, 9).map(row => row.slice(0, 10).map(value => value.slice(0, 180))) };
+    const withinLimits = rows.length <= tableRowsLimit && rows.every(row => row.length <= tableColumnsLimit) &&
+      rows.reduce((count, row) => count + row.length, 0) <= tableCellsLimit;
+    tableRows = withinLimits ? rows : null;
     text = rows.map((row, index) => 'Row ' + (index + 1) + ': ' +
       row.map(value => JSON.stringify(value)).join(' | ')).join('\n');
     checkTextLimit(text.length);
   }
   if (!text.trim()) invalid('This file contains no readable text.');
-  return { sections: chunks(preview ? 'Table' : 'Content', text), ...(preview ? { preview } : {}) };
+  return { sections: chunks(preview ? 'Table' : 'Content', text),
+    ...(preview && { preview, tables: [{ name: preview.title, rows: tableRows }] }) };
 }
 
 export async function prepareAttachments(inputs = []) {

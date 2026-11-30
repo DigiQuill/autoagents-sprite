@@ -138,7 +138,7 @@ export async function listRunArtifacts(workspace, id) {
     const preview = meta?.sha256 === hash ? meta.preview : undefined;
     return { name, mime, bytes: bytes.length, sha256: hash, ...fileLinks(id, 'artifact', name),
       ...(content !== undefined && { content }),
-      preview: preview ?? (suffix === 'pdf' ? { kind: 'pdf' }
+      preview: preview ?? (suffix === 'pdf' ? { kind: 'pdf' } : suffix === 'png' ? { kind: 'image' }
         : content !== undefined ? { kind: 'text', text: content.slice(0, 5000) } : undefined),
     };
   }));

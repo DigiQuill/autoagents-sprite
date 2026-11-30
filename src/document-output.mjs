@@ -8,6 +8,7 @@ import {
 } from 'docx';
 import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
+import { renderChart } from './chart-output.mjs';
 
 export const outputTypes = Object.freeze({
   txt: 'text/plain; charset=utf-8',
@@ -19,6 +20,7 @@ export const outputTypes = Object.freeze({
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   html: 'text/html; charset=utf-8',
+  png: 'image/png',
 });
 
 const require = createRequire(import.meta.url);
@@ -406,6 +408,7 @@ export async function renderOutput(name, content) {
       Buffer.byteLength(content) > maxSourceBytes) {
     throw new Error('Provide a supported filename and nonempty content up to 32 KiB.');
   }
+  if (ext === 'png') return renderChart(content);
   if (ext === 'csv' || ext === 'tsv' || ext === 'xlsx') {
     const imported = tabular(content, ext);
     const rows = ext === 'xlsx' ? imported : neutralizeDelimitedCells(imported);

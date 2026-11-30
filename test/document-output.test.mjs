@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { text } from 'node:stream/consumers';
 import test from 'node:test';
-import { DOMMatrix, ImageData, Path2D } from '@napi-rs/canvas';
+import { DOMMatrix, ImageData, loadImage, Path2D } from '@napi-rs/canvas';
 import ExcelJS from 'exceljs';
 import yauzl from 'yauzl';
 import { renderOutput } from '../src/document-output.mjs';
@@ -28,6 +28,18 @@ function zipEntry(bytes, filename) {
     });
   });
 }
+
+test('renders bounded bar and line charts as decodable PNG files', async () => {
+  const series = { title: 'Weekly change', labels: ['Monday', 'Tuesday', 'Wednesday'], values: [5, -2, 9] };
+  for (const type of ['bar', 'line']) {
+    const { bytes, preview } = await renderOutput('weekly.png', JSON.stringify({ ...series, type }));
+    const image = await loadImage(bytes);
+    assert.equal(image.width, 1200);
+    assert.equal(image.height, 720);
+    assert.deepEqual(preview, { kind: 'image', text: series.title });
+  }
+  await assert.rejects(renderOutput('weekly.png', JSON.stringify({ ...series, type: 'bar', values: [5] })), /matching labels/);
+});
 
 test('PDF exports contain searchable Unicode across multiple pages', async () => {
   Object.assign(globalThis, { DOMMatrix, ImageData, Path2D });

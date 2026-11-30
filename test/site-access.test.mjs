@@ -208,6 +208,50 @@ function assertBranding(html, mark) {
   assert.doesNotMatch(html, /data-icon="brand"/);
 }
 
+test('Studio analyzes an uploaded table and serves its verified PNG chart to the owning session', { timeout: 16_000 }, async t => {
+  const decisions = [
+    { action: 'tool', name: 'summarize_table', input: { id: 'file-1', columns: [2] } },
+    { action: 'tool', name: 'calculate', input: { operation: 'sum', values: [3, 7] } },
+    { action: 'tool', name: 'save_artifact', input: { name: 'totals.png', content: JSON.stringify({
+      type: 'bar', title: 'Daily totals', labels: ['Monday', 'Tuesday'], values: [3, 7],
+    }) } },
+    { action: 'tool', name: 'verify_artifact', input: { name: 'totals.png', requiredText: [] } },
+    { action: 'finish', summary: 'Calculated 10 and verified totals.png.' },
+  ];
+  const request = await startServer(t, `
+    const decisions = ${JSON.stringify(decisions)};
+    globalThis.fetch = async (url) => {
+      if (url !== 'http://127.0.0.1:11434/api/chat') throw new Error('Unexpected network request');
+      return Response.json({ message: { content: JSON.stringify(decisions.shift()) } });
+    };
+  `);
+  const signedIn = await login(request, password, '/studio');
+  const cookie = signedIn.headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie };
+  const started = await compose(request, {
+    goal: 'Create a bar chart as totals.png using the attached table. Verify totals.png. Work directly.',
+    attachments: [{ name: 'totals.csv', content: Buffer.from('Day,Total\nMonday,3\nTuesday,7\n').toString('base64') }],
+  }, cookie);
+  assert.equal(started.status, 202);
+  const run = await waitForRun(request, (await started.json()).id, headers);
+  assert.equal(run.status, 'completed');
+  const outputs = run.events.filter(event => event.type === 'tool.finished').map(event => event.data);
+  assert.equal(outputs.find(output => output.name === 'summarize_table').output.statistics[0].sum, 10);
+  assert.equal(outputs.find(output => output.name === 'calculate').output.result, 10);
+  const receipt = outputs.find(output => output.name === 'verify_artifact').output;
+  assert.equal(receipt.passed, true);
+  assert.equal(receipt.width, 1200);
+  const [chart] = run.artifacts;
+  assert.equal(chart.sha256, receipt.sha256);
+  assert.equal(chart.preview.kind, 'image');
+  const image = await request(chart.url, { headers });
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.match(image.headers.get('content-disposition'), /^inline\b/);
+  assert.equal(Buffer.from(await image.arrayBuffer()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  const other = await login(request, password, '/studio');
+  assert.equal((await request(chart.url, { headers: { Cookie: other.headers.get('set-cookie').split(';')[0] } })).status, 404);
+});
+
 test('site wall protects pages and run APIs and a valid login opens the composer', { timeout: 10_000 }, async t => {
   const featured = { id: '43752574-7524-4341-8e23-fe8a481e32d6', goal: 'Previous public example',
     status: 'completed', studioVisible: true, nodes: [], events: [], result: { summary: 'Previous example output' } };

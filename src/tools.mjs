@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
+import sharp from 'sharp';
+import { createAnalysisTools } from './analysis-tools.mjs';
 import { gatewayUrl } from './provider.mjs';
 import { artifactType, readArtifact, readArtifactText, saveRunArtifact } from './run-files.mjs';
 
 const artifactDigest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const text = { type: 'string' };
 const texts = { type: 'array', items: text };
 const object = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
@@ -50,14 +53,15 @@ export function createTools(workspace, env = process.env, { attachments = [], vi
     return saveRunArtifact(workspace, name, content);
   }
   const tools = {
+    ...createAnalysisTools(attachments),
     save_artifact: {
-      description: 'Save a downloadable file. For XLSX, provide a rows array with the header first: {"name":"report.xlsx","rows":[["Item","Rate","Amount"],["Blue",2,6],["Grand Total",null,6]]}. Keep numeric cells as numbers and use null for blank cells. For PDF, DOCX, Markdown, TXT, JSON, CSV, TSV, or HTML provide content as a string: {"name":"report.pdf","content":"# Report\\n..."}.',
+      description: 'Save a downloadable file. For XLSX, provide a rows array with the header first: {"name":"report.xlsx","rows":[["Item","Rate","Amount"],["Blue",2,6],["Grand Total",null,6]]}. Keep numeric cells as numbers and use null for blanks. For PDF, DOCX, Markdown, TXT, JSON, CSV, TSV, or HTML provide content as a string. For a PNG chart, set name to chart.png and content to a JSON string such as {"type":"bar","title":"Weekly sales","labels":["Mon","Tue"],"values":[3,5]}. Use bar or line and 1–16 matched data points.',
       inputSchema: { oneOf: [object({ name: text, content: text }, ['name', 'content']),
         object({ name: text, rows: worksheetRows }, ['name', 'rows'])] },
       run: save,
     },
     verify_artifact: {
-      description: 'Reopen a saved file, check its SHA-256 and required text, and return the extracted text. PDF line wraps count as spaces. Input {"name":"report.pdf","requiredText":["literal phrase"]}.',
+      description: 'Reopen a saved file and check SHA-256 and required text. PDF line wraps count as spaces. For PNG charts use requiredText:[] to verify the actual pixels and read its dimensions. Chart image labels are not text.',
       inputSchema: object({ name: text, requiredText: texts }, ['name', 'requiredText']),
       async run({ name, requiredText = [] }) {
         if (!artifactType(name) || !Array.isArray(requiredText) ||
@@ -65,6 +69,13 @@ export function createTools(workspace, env = process.env, { attachments = [], vi
           throw new Error('Provide a supported filename and up to 12 short literal strings.');
         }
         const bytes = await readArtifact(workspace, name);
+        if (/\.png$/i.test(name)) {
+          if (requiredText.length) throw new Error('Verify PNG charts with an empty requiredText array.');
+          if (!bytes.subarray(0, 8).equals(pngSignature)) throw new Error('The saved chart is not a PNG.');
+          const { info, data } = await sharp(bytes, { limitInputPixels: 8_000_000 }).raw().toBuffer({ resolveWithObject: true });
+          return { name, bytes: bytes.length, sha256: artifactDigest(bytes), passed: data.length > 0,
+            width: info.width, height: info.height, missingText: [] };
+        }
         const contents = await readArtifactText(name, bytes);
         const unwrapped = name.toLowerCase().endsWith('.pdf') ? contents.replace(/[ \t]*\n[ \t]*/g, ' ') : undefined;
         const missingText = requiredText.filter((text) => !contents.includes(text) && !unwrapped?.includes(text));

@@ -57,6 +57,21 @@ test('live projections preserve decisions and evidence without carrying private 
   assert.doesNotMatch(JSON.stringify(run), /private|secret|token/);
 });
 
+test('table receipts expose bounded statistics only to the owning run projection', () => {
+  const event = { type: 'tool.finished', data: { name: 'summarize_table', output: {
+    id: 'file-1', tableName: 'Private sheet', rowCount: 16,
+    statistics: [{ count: 16, sum: 72, label: 'Internal total', min: -5, text: 'private cell content' }],
+  } } };
+  const shared = studioEvent(event, 1, repository);
+  assert.equal(shared.data.output.statistics, undefined);
+  assert.doesNotMatch(JSON.stringify(shared), /Private sheet|Internal total|private cell content/);
+  const owned = studioEvent(event, 1, repository, true);
+  assert.equal(owned.data.output.statistics[0].sum, 72);
+  assert.equal(owned.data.output.statistics[0].min, -5);
+  assert.equal(owned.data.output.tableName, 'Private sheet');
+  assert.doesNotMatch(JSON.stringify(owned), /private cell content/);
+});
+
 test('SSE snapshots and resumed activity preserve journal order', { timeout: 5000 }, async (t) => {
   const first = studioEvent({ type: 'run.started', time, data: { status: 'running' } }, 1, repository);
   const second = studioEvent({ type: 'model.started', time, nodeId: master, data: { turn: 1 } }, 2, repository);

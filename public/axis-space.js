@@ -146,15 +146,17 @@ function drawEdge(view, parent, birth, scratch) {
   edge.line.material.opacity = birth < 1 ? .97 : .64;
 }
 
-function labelFor(container, onSelect, node) {
+function labelFor(container, onSelect, node, menu) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'axis-label';
   button.hidden = true;
   button.style.display = 'none';
   button.dataset.agentId = node.id;
-  button.setAttribute('aria-haspopup', 'menu');
-  button.setAttribute('aria-expanded', 'false');
+  if (menu) {
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+  }
   const name = document.createElement('span');
   name.className = 'axis-label-name';
   const status = document.createElement('span');
@@ -170,7 +172,8 @@ function disposeVisual(object) {
   object.material?.dispose();
 }
 
-export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom = () => {}, onOrbit = () => {}, reducedMotion }) {
+export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom = () => {}, onOrbit = () => {},
+  reducedMotion, interactive = true, phaseLabels = false }) {
   const motionOff = () => typeof reducedMotion === 'boolean' ? reducedMotion : Boolean(reducedMotion?.matches);
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   renderer.setClearColor(0x080b1c, 0);
@@ -180,8 +183,12 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
   const canvas = renderer.domElement;
   const stage = mount.parentElement;
   canvas.className = 'axis-canvas';
-  canvas.tabIndex = 0;
-  canvas.setAttribute('aria-label', 'Agent space camera. Arrow keys orbit. Plus and minus zoom. Home fits all agents.');
+  if (interactive) {
+    canvas.tabIndex = 0;
+    canvas.setAttribute('aria-label', 'Agent space camera. Arrow keys orbit. Plus and minus zoom. Home fits all agents.');
+  } else {
+    canvas.setAttribute('aria-hidden', 'true');
+  }
   mount.append(canvas);
 
   const scene = new THREE.Scene();
@@ -227,6 +234,8 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
   let usedControls = false;
   let frame = 0;
   let lastFrame = 0;
+  let pausedAt = null;
+  let pausedDuration = 0;
   let gesture = null;
   let disposed = false;
   let onscreen = true;
@@ -236,6 +245,21 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
 
   function markDirty() {
     if (onscreen && !frame && !disposed) frame = requestAnimationFrame(render);
+  }
+
+  function sceneTime(now = performance.now()) {
+    return (pausedAt ?? now) - pausedDuration;
+  }
+
+  function setPaused(paused) {
+    if (paused === (pausedAt !== null)) return;
+    const now = performance.now();
+    if (paused) pausedAt = now;
+    else {
+      pausedDuration += now - pausedAt;
+      pausedAt = null;
+    }
+    markDirty();
   }
 
   function updateWorkspaceInsets() {
@@ -288,9 +312,9 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
       node, group, appearance, solid, cage, orbit, trim, selectRing, glow, mote, target,
       label: labelFor(labels, (id, button, event) => {
         if (event.detail === 0 || !suppressClick) onSelect(id, button, event);
-      }, node),
+      }, node, interactive),
       color: direction, accent: direction, axis: position.axis, phase: 'waiting', selected: false,
-      born: showMotion ? performance.now() + slot * 76 : -Infinity, edge: null, active: false,
+      born: showMotion ? sceneTime() + slot * 76 : -Infinity, edge: null, active: false,
     };
   }
 
@@ -421,7 +445,7 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
     }
     group.visible = false;
     scene.add(group);
-    effects.push({ group, pieces, view, kind, edge, reverse, start: performance.now() + delay, duration });
+    effects.push({ group, pieces, view, kind, edge, reverse, start: sceneTime() + delay, duration });
     markDirty();
   }
 
@@ -469,9 +493,10 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
     }
   }
 
-  function render(now) {
+  function render(timestamp) {
     frame = 0;
     if (disposed || !onscreen) return;
+    const now = sceneTime(timestamp);
     const reduce = motionOff();
     if (reduce && effects.length) clearEffects();
     const time = Math.min(42, lastFrame ? now - lastFrame : 17);
@@ -500,7 +525,7 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
     }
     updateEffects(now);
     renderer.render(scene, camera);
-    if (moving || effects.length) markDirty();
+    if (pausedAt === null && (moving || effects.length)) markDirty();
   }
 
   function setCameraDistance(distance) {
@@ -694,27 +719,29 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
 
   const listeners = new AbortController();
   const listener = { signal: listeners.signal };
-  stage.addEventListener('pointerdown', pointerDown, listener);
-  stage.addEventListener('pointermove', pointerMove, listener);
-  stage.addEventListener('pointerup', pointerUp, listener);
-  stage.addEventListener('pointercancel', pointerUp, listener);
-  stage.addEventListener('lostpointercapture', pointerUp, listener);
-  stage.addEventListener('pointerleave', () => {
-    hover = undefined;
-    canvas.dataset.hovering = 'false';
-    markDirty();
-  }, listener);
-  stage.addEventListener('contextmenu', event => {
-    if (acceptsGesture(event.target)) event.preventDefault();
-  }, listener);
-  canvas.addEventListener('keydown', onKey, listener);
-  stage.addEventListener('wheel', event => {
-    if (acceptsGesture(event.target) && (event.ctrlKey || !event.shiftKey)) {
-      event.preventDefault();
-      const magnitude = event.deltaMode === 1 ? 15 : event.deltaMode === 2 ? 390 : 1;
-      zoomBy(Math.exp(-event.deltaY * magnitude * .0017));
-    }
-  }, { ...listener, passive: false });
+  if (interactive) {
+    stage.addEventListener('pointerdown', pointerDown, listener);
+    stage.addEventListener('pointermove', pointerMove, listener);
+    stage.addEventListener('pointerup', pointerUp, listener);
+    stage.addEventListener('pointercancel', pointerUp, listener);
+    stage.addEventListener('lostpointercapture', pointerUp, listener);
+    stage.addEventListener('pointerleave', () => {
+      hover = undefined;
+      canvas.dataset.hovering = 'false';
+      markDirty();
+    }, listener);
+    stage.addEventListener('contextmenu', event => {
+      if (acceptsGesture(event.target)) event.preventDefault();
+    }, listener);
+    canvas.addEventListener('keydown', onKey, listener);
+    stage.addEventListener('wheel', event => {
+      if (acceptsGesture(event.target) && (event.ctrlKey || !event.shiftKey)) {
+        event.preventDefault();
+        const magnitude = event.deltaMode === 1 ? 15 : event.deltaMode === 2 ? 390 : 1;
+        zoomBy(Math.exp(-event.deltaY * magnitude * .0017));
+      }
+    }, { ...listener, passive: false });
+  }
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     mount.dispatchEvent(new Event('axis-space-lost', { bubbles: true }));
@@ -758,7 +785,7 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
       const node = found.get(id);
       const phase = phases.get(id);
       const kind = phase?.kind ?? phase?.tone ?? (node.status === 'completed' ? 'success' : node.status);
-      const status = phase?.tone === 'running' ? 'Working'
+      const status = phaseLabels && phase?.label ? phase.label : phase?.tone === 'running' ? 'Working'
         : String(node.status || 'Queued').replace(/^./, initial => initial.toUpperCase());
       let view = objects.get(id);
       if (!view) {
@@ -795,9 +822,11 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
       label.button.dataset.root = String(!node.parentId);
       label.button.dataset.axis = position.axis || '';
       label.button.setAttribute('aria-pressed', String(view.selected));
-      label.button.setAttribute('aria-expanded', String(id === menuAgentId));
-      if (id === menuAgentId) label.button.setAttribute('aria-controls', 'agent-menu');
-      else label.button.removeAttribute('aria-controls');
+      if (interactive) {
+        label.button.setAttribute('aria-expanded', String(id === menuAgentId));
+        if (id === menuAgentId) label.button.setAttribute('aria-controls', 'agent-menu');
+        else label.button.removeAttribute('aria-controls');
+      }
       label.button.setAttribute('aria-label', [name, status, position.axis && position.axis !== 'origin' ? 'Axis ' + position.axis : 'Origin'].join(', '));
       label.button.title = [name, status, position.axis].filter(Boolean).join(' · ');
       label.button.style.setProperty('--axis-node-color', view.accent);
@@ -818,7 +847,7 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
       case 'node.created':
         if (view.edge) {
           // The signal starts where the parent work was dispatched, then leads the new agent along its route.
-          const start = Math.max(delay, view.born - performance.now() + 105);
+          const start = Math.max(delay, view.born - sceneTime() + 105);
           queueEffect(view, 'dispatch', start, 590, view.edge);
           queueEffect(view, 'working', start + 600, 465);
         } else {
@@ -894,7 +923,7 @@ export function createAxisSpace({ mount, labels, onSelect, onEmptySelect, onZoom
   updateWorkspaceInsets();
   resize();
   return {
-    sync, animate, clearEffects, zoomBy, setView: selectView, dispose, anchorFor,
+    sync, animate, clearEffects, setPaused, zoomBy, setView: selectView, dispose, anchorFor,
     focusAgent(id) {
       const view = objects.get(id);
       if (!view) return;

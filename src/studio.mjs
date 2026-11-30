@@ -7,6 +7,7 @@ const safeLabel = /^[\p{L}\p{N} ,.&'()_:/–-]{1,96}$/u;
 const iso = (value) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d.*Z$/.test(value) ? value : undefined;
 const id = (value) => typeof value === 'string' && uuid.test(value) ? value : undefined;
 const integer = (value) => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+const finite = (value) => Number.isFinite(value) ? value : undefined;
 
 function titleFor(node, privateRun) {
   if (!node.parentId) return 'Master agent';
@@ -42,7 +43,14 @@ function sourceUrl(value, repository) {
   return undefined;
 }
 
-function receipt(value, repository, privateRun) {
+function numericSummary(value) {
+  return {
+    count: integer(value.count), sum: finite(value.sum), mean: finite(value.mean),
+    min: finite(value.min), max: finite(value.max), median: finite(value.median),
+  };
+}
+
+function receipt(value, repository, privateRun, tool) {
   if (!value || typeof value !== 'object') return undefined;
   const digest = (s, length) => typeof s === 'string' && new RegExp('^[0-9a-f]{' + length + '}$').test(s) ? s : undefined;
   const name = typeof value.name === 'string' && /^[\w.-]{1,80}$/.test(value.name) ? value.name : undefined;
@@ -62,6 +70,21 @@ function receipt(value, repository, privateRun) {
       section: integer(value.section),
       sections: integer(value.sections),
       sectionLabel: typeof value.sectionLabel === 'string' ? value.sectionLabel.slice(0, 120) : undefined,
+      ...(tool === 'calculate' && {
+        operation: typeof value.operation === 'string' && /^[a-z_]{1,30}$/.test(value.operation) ? value.operation : undefined,
+        result: finite(value.result), ...numericSummary(value),
+      }),
+      ...(tool === 'summarize_table' && {
+        table: integer(value.table), tableCount: integer(value.tableCount),
+        tableName: typeof value.tableName === 'string' ? value.tableName.slice(0, 100) : undefined,
+        rowCount: integer(value.rowCount), columnCount: integer(value.columnCount),
+        statistics: Array.isArray(value.statistics) ? value.statistics.slice(0, 12).filter(column => column && typeof column === 'object')
+          .map(column => ({
+            column: integer(column.column), label: typeof column.label === 'string' ? column.label.slice(0, 100) : undefined,
+            blanks: integer(column.blanks), nonnumeric: integer(column.nonnumeric), ...numericSummary(column),
+          })) : undefined,
+      }),
+      ...(tool === 'verify_artifact' && { width: integer(value.width), height: integer(value.height) }),
     }),
   };
 }
@@ -84,7 +107,7 @@ export function studioEvent(event, sequence, repository, privateRun = false) {
       callId: id(data.callId),
       name,
       actor: data.actor === 'runtime' ? 'runtime' : undefined,
-      output: receipt(data.output, repository, privateRun),
+      output: receipt(data.output, repository, privateRun, name),
     },
   };
 }

@@ -76,7 +76,7 @@ npm run operator -- inspect RUN_ID --wait
 npm run operator -- publish RUN_ID
 ```
 
-The [homepage](https://axisagent.cc/) shows the featured run. [Studio](https://axisagent.cc/studio) opens with an empty workspace in a new browser session, then streams the visitor’s own run. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. [Demo](https://axisagent.cc/demo) is the screen recording library. All pages and the event stream are served by the same Sprite. The browser handles animation locally.
+The [homepage](https://axisagent.cc/) replays the featured run in Studio’s 3D agent space. [Studio](https://axisagent.cc/studio) opens with an empty workspace in a new browser session, then streams the visitor’s own run. [Run review](https://axisagent.cc/review) shows the approved tree, tool receipts, and downloadable artifacts. [Demo](https://axisagent.cc/demo) is the screen recording library. All pages and the event stream are served by the same Sprite. The browser handles animation locally.
 
 Cloudflare’s [Single Redirect rule](deploy/cloudflare/direct-sprite-redirect.json) forwards browser entry pages on `axisagent.cc` and `www.axisagent.cc` to the same path and query on the [Sprite’s HTTPS address](https://mcp-autoagents-hacksgiving-b4yjd.sprites.app/). The rule works on Cloudflare Free and executes before the Worker. The password gate, agent service, Ollama model, application files, SQLite journal, uploads, downloads, and live events all run on the Sprite. If Cloudflare DNS or the edge is unavailable, open the Sprite address directly. Existing branded-host sign-ins require one fresh unlock on the Sprite hostname because session cookies are host-scoped.
 
@@ -120,6 +120,8 @@ Use the **+** beside the composer or drop files onto it. A run accepts up to fou
 
 The Sprite extracts document text, spreadsheet cells and slide text. Axis can send an uploaded photo or a rasterized PDF page to the existing Qwen vision model. The run journal records the file and section read. **Sources** shows the attached files. **Output** shows generated files, with downloads and previews for PDFs, documents, and tables.
 
-Ask for an output such as `report.pdf`, `brief.docx`, or `data.xlsx`. Axis also writes CSV, TSV, Markdown, plain text, JSON, and static HTML. PDF and Office exports are generated on the Sprite. Verification reopens the actual file before checking the text and hash. Uploaded files and generated outputs from that run are available only to its Studio session.
+Ask for an output such as `report.pdf`, `brief.docx`, `data.xlsx`, or a bar or line chart in `chart.png`. Axis also writes CSV, TSV, Markdown, plain text, JSON, and static HTML. The Sprite renders exports with the project’s pinned Node packages. Verification reopens the actual file before checking its hash, text for documents, or decoded pixels and dimensions for charts. Uploaded files and generated outputs from that run are available only to its Studio session.
+
+The `calculate` tool handles arithmetic, percentages, and descriptive statistics. For CSV, TSV, and Excel uploads within the analysis limits, `summarize_table` computes statistics across the data rows and reports blanks and nonnumeric cells separately. The model receives these tools alongside the formats and connectors available to the current run.
 
 See the [animation library review](docs/motion-review.md) for the choices behind the interface. `npm test` covers delegation, concurrency, tools, cancellation, and the public activity stream. The preflight script checks real provider and connector access from the target environment.
